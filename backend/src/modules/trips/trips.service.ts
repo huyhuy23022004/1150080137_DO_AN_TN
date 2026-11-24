@@ -12,6 +12,8 @@ import {
 } from '../../utils/datetime';
 import { normalizeMoney } from '../../utils/money';
 import { buildPaginationMeta, resolvePagination } from '../../utils/pagination';
+import { publishSeatReleased } from '../../realtime/events';
+import { logger } from '../../config/logger';
 import {
   TRIP_STATUS,
   TRIP_STATUS_VALUES,
@@ -127,6 +129,13 @@ const ALLOWED_TRANSITIONS: Record<TripStatus, readonly TripStatus[]> = {
   HOAN_THANH: [],
   HUY: [],
 };
+
+const EXPIRY_GRACE_MINUTES = 30;
+const AUTO_CANCEL_REASON_WITH_DRIVER =
+  'Tự động hủy do quá giờ xuất bến mà chuyến xe không khởi hành';
+const AUTO_CANCEL_REASON_WITHOUT_DRIVER =
+  'Tự động hủy do quá giờ xuất bến nhưng chưa phân công tài xế';
+const MANUAL_CANCEL_REASON = 'Quản trị viên hủy chuyến';
 
 export interface TripListResult {
   items: TripRecord[];
@@ -244,6 +253,145 @@ export class TripService {
       items: result.items,
       meta: buildPaginationMeta(result.total, pagination),
     };
+  }
+
+  public async listForExport(
+    query: {
+      tinh_di?: string;
+      tinh_den?: string;
+      ma_tuyen?: unknown;
+      ma_xe?: unknown;
+      ma_tai_xe?: string;
+      trang_thai?: string;
+      tu_ngay?: string;
+      den_ngay?: string;
+    },
+    scopeValue?: TripServiceScope,
+  ): Promise<TripRecord[]> {
+    const scope = normalizeScope(scopeValue);
+
+    if (!scope.all && scope.ma_chi_nhanh === null) {
+      throw new AppError(
+        HTTP_STATUS.FORBIDDEN,
+        ERROR_CODES.FORBIDDEN,
+        'Tài khoản chưa được gán chi nhánh',
+      );
+    }
+
+    const status = query.trang_thai === undefined ? null : (query.trang_thai as TripStatus);
+    if (status !== null && !TRIP_STATUS_VALUES.includes(status)) {
+      throw new AppError(
+        HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        ERROR_CODES.VALIDATION_ERROR,
+        'Trạng thái chuyến không hợp lệ',
+      );
+    }
+
+    return this.repository.listForExport({
+      tinh_di: query.tinh_di?.trim() || null,
+      tinh_den: query.tinh_den?.trim() || null,
+      ma_tuyen: this.parseOptionalId(query.ma_tuyen),
+      ma_xe: this.parseOptionalId(query.ma_xe),
+      ma_tai_xe: query.ma_tai_xe?.trim() || null,
+      branchId: scope.all ? null : scope.ma_chi_nhanh,
+      trang_thai: status,
+      startUtc: query.tu_ngay ? vietnamDayRange(query.tu_ngay).start : null,
+      endUtc: query.den_ngay ? vietnamDayRange(query.den_ngay).end : null,
+      pagination: { page: 1, limit: 1, offset: 0 },
+    });
+  }
+
+  public async cancel(
+    id: number,
+    reasonValue: string | undefined,
+    scopeValue?: TripServiceScope,
+    actorId: string | null = null,
+  ): Promise<TripDetailRecord> {
+    const scope = normalizeScope(scopeValue);
+    const reason = (reasonValue ?? '').trim() || MANUAL_CANCEL_REASON;
+
+    if (reason.length > 255) {
+      throw new AppError(
+        HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        ERROR_CODES.VALIDATION_ERROR,
+        'Lý do hủy chuyến tối đa 255 ký tự',
+      );
+    }
+
+    let releasedSeats: { ma_chuyen: number; danh_sach_ghe: string[] } | null = null;
+
+    const cancelled = await withTransaction(async (connection) => {
+      const existing = await this.repository.lockTripRow(id, connection);
+      if (!existing) {
+        throw new AppError(
+          HTTP_STATUS.NOT_FOUND,
+          ERROR_CODES.TRIP_NOT_FOUND,
+          'Không tìm thấy chuyến xe',
+        );
+      }
+
+      ensureBranchScope(existing, scope);
+
+      if (existing.trang_thai === TRIP_STATUS.HUY) {
+        return existing;
+      }
+
+      if (existing.trang_thai !== TRIP_STATUS.SAP_CHAY) {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.TRIP_INVALID_STATUS_TRANSITION,
+          'Chỉ có thể hủy chuyến xe đang ở trạng thái Sắp chạy',
+        );
+      }
+
+      const result = await this.repository.cancelTrip(id, reason, actorId, connection);
+      releasedSeats = {
+        ma_chuyen: result.ma_chuyen,
+        danh_sach_ghe: result.danh_sach_ghe,
+      };
+
+      const updated = await this.repository.findById(id, connection);
+      if (!updated) {
+        throw new Error('Trip was cancelled but could not be reloaded');
+      }
+
+      return updated;
+    });
+
+    const released = releasedSeats as {
+      ma_chuyen: number;
+      danh_sach_ghe: string[];
+    } | null;
+
+    if (released && released.danh_sach_ghe.length > 0) {
+      publishSeatReleased({
+        ma_chuyen: released.ma_chuyen,
+        danh_sach_ghe: released.danh_sach_ghe,
+        reason: 'CANCELLED',
+      });
+    }
+
+    return this.attachStops(cancelled);
+  }
+
+  public async autoCancelExpiredTrips(limit = 50): Promise<number[]> {
+    const cutoff = toDatabaseDateTime(new Date(Date.now() - EXPIRY_GRACE_MINUTES * 60_000));
+    const trips = await this.repository.findExpiredSapChayTrips(cutoff, limit);
+    const cancelled: number[] = [];
+
+    for (const trip of trips) {
+      try {
+        const reason = trip.ma_tai_xe
+          ? AUTO_CANCEL_REASON_WITH_DRIVER
+          : AUTO_CANCEL_REASON_WITHOUT_DRIVER;
+        await this.cancel(trip.ma_chuyen, reason, { all: true, ma_chi_nhanh: null }, null);
+        cancelled.push(trip.ma_chuyen);
+      } catch (error) {
+        logger.error({ err: error, tripId: trip.ma_chuyen }, 'trip_expiry_cancel_failed');
+      }
+    }
+
+    return cancelled;
   }
 
   public async listAssignedToDriver(

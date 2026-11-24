@@ -18,6 +18,7 @@ import { colors, radius, spacing } from '../../theme/colors';
 import type { BookingQuote } from '../../types/booking';
 import type { RouteStop, TripDetail } from '../../types/trip';
 import { formatCurrency, formatDate, formatTime } from '../../utils/format';
+import { calculateTicketPrices, seatTypeLabel } from '../../utils/ticket-pricing';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'BookingCheckout'>;
 
@@ -65,6 +66,10 @@ export function BookingCheckoutScreen({ route, navigation }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const idempotencyKey = useRef(`book_${ownerRef}`.slice(0, 100));
+  const ticketPrices = useMemo(
+    () => calculateTicketPrices(trip?.gia_ve_co_ban ?? 0),
+    [trip?.gia_ve_co_ban],
+  );
 
   const pickupStops = useMemo(
     () => (trip?.diem_dung ?? []).filter((stop) => stop.loai_diem === 'DON'),
@@ -225,6 +230,33 @@ export function BookingCheckoutScreen({ route, navigation }: Props) {
       </View>
 
       <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Chi tiết giá ghế</Text>
+        {quote.danh_sach_ghe.map((seat) => (
+          <View key={seat.ky_hieu_ghe} style={styles.priceRow}>
+            <View style={styles.priceSeatInfo}>
+              <View
+                style={[
+                  styles.seatTypeBadge,
+                  seat.loai_cho === 'VIP' ? styles.seatTypeVip : styles.seatTypeThuong,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.seatTypeText,
+                    seat.loai_cho === 'VIP' ? styles.seatTypeTextVip : null,
+                  ]}
+                >
+                  {seatTypeLabel(seat.loai_cho)}
+                </Text>
+              </View>
+              <Text style={styles.priceSeatCode}>{seat.ky_hieu_ghe}</Text>
+            </View>
+            <Text style={styles.priceSeatValue}>{formatCurrency(seat.gia_ve)}</Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.section}>
         <Text style={styles.sectionTitle}>Điểm đón</Text>
         {pickupStops.map((stop) => (
           <StopOption
@@ -287,6 +319,14 @@ export function BookingCheckoutScreen({ route, navigation }: Props) {
       {error ? <InlineNotice tone="error" message={error} /> : null}
 
       <View style={styles.summary}>
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>Giá ghế thường</Text>
+          <Text style={styles.summaryValue}>{formatCurrency(ticketPrices.thuong)}</Text>
+        </View>
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>Giá ghế VIP</Text>
+          <Text style={styles.summaryValue}>{formatCurrency(ticketPrices.vip)}</Text>
+        </View>
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Tạm tính</Text>
           <Text style={styles.summaryValue}>{formatCurrency(quote.tong_tien)}</Text>
@@ -485,6 +525,50 @@ const styles = StyleSheet.create({
   paymentHint: {
     fontSize: 12,
     color: colors.muted,
+  },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  priceSeatInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  seatTypeBadge: {
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+  },
+  seatTypeThuong: {
+    backgroundColor: colors.brandSoft,
+  },
+  seatTypeVip: {
+    backgroundColor: colors.accentSoft,
+  },
+  seatTypeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.brand,
+  },
+  seatTypeTextVip: {
+    color: colors.warning,
+  },
+  priceSeatCode: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  priceSeatValue: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.brand,
   },
   summary: {
     backgroundColor: colors.surface,

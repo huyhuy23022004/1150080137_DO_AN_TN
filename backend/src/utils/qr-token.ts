@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { config } from '../config/env';
 
-const QR_PREFIX = 'FUTA1';
+const QR_PREFIX = 'MIKEY1';
 
 export interface TicketQrPayload {
   iss: string;

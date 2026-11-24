@@ -1,5 +1,5 @@
 -- =============================================================================
--- HỆ THỐNG QUẢN LÝ ĐẶT VÉ XE TRỰC TUYẾN (CHUẨN FUTA BUS)
+-- HỆ THỐNG QUẢN LÝ ĐẶT VÉ XE TRỰC TUYẾN (CHUẨN MIKEY BUS)
 -- Cơ sở dữ liệu: MySQL 8.0 (Bảng mã: utf8mb4_unicode_ci)
 -- =============================================================================
 
@@ -142,7 +142,7 @@ CREATE TABLE `chuyen_xe` (
 DROP TABLE IF EXISTS `don_dat_ve`;
 CREATE TABLE `don_dat_ve` (
     `ma_don_ve` BIGINT AUTO_INCREMENT PRIMARY KEY,
-    `ma_dinh_danh_don` VARCHAR(30) NOT NULL UNIQUE COMMENT 'Mã hóa đơn hiển thị (Ví dụ: FUTA26081001)',
+    `ma_dinh_danh_don` VARCHAR(30) NOT NULL UNIQUE COMMENT 'Mã hóa đơn hiển thị (Ví dụ: MIKEY26081001)',
     `ma_khach_hang` BIGINT NULL COMMENT 'Khóa ngoại nếu khách có tài khoản',
     `ho_ten_khach` VARCHAR(100) NOT NULL,
     `so_dien_thoai_khach` VARCHAR(15) NOT NULL,

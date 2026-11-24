@@ -1,4 +1,5 @@
 import type { ApiEnvelope } from '@/types/api';
+import { filenameFromDisposition, type DownloadedFile } from '@/lib/download';
 import type {
   Trip,
   TripDetail,
@@ -48,6 +49,38 @@ export const tripsApi = {
       { trang_thai },
     );
     return response.data.data.chuyen_xe;
+  },
+
+  async cancel(id: number, lyDoHuy?: string): Promise<TripDetail> {
+    const response = await http.post<ApiEnvelope<{ chuyen_xe: TripDetail }>>(
+      `/trips/${id}/cancel`,
+      { ly_do_huy: lyDoHuy },
+    );
+    return response.data.data.chuyen_xe;
+  },
+
+  async exportExcel(filters: {
+    periodType: 'all' | 'day' | 'month' | 'year' | 'range';
+    date?: string;
+    month?: number;
+    year?: number;
+    from?: string;
+    to?: string;
+    routeId?: number;
+    status?: TripStatus;
+  }): Promise<DownloadedFile> {
+    const response = await http.get<Blob>('/trips/export-excel', {
+      params: filters,
+      responseType: 'blob',
+    });
+
+    return {
+      blob: response.data,
+      filename: filenameFromDisposition(
+        response.headers['content-disposition'],
+        'Lich_su_chuyen_xe_Mikey.xlsx',
+      ),
+    };
   },
 
   async delete(id: number): Promise<void> {

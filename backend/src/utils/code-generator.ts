@@ -16,7 +16,7 @@ function yymmddInVietnam(now: Date): string {
 }
 
 export function buildOrderCode(now: Date, sequence: number): string {
-  return `FUTA${yymmddInVietnam(now)}${String(sequence).padStart(6, '0')}`;
+  return `MIKEY${yymmddInVietnam(now)}${String(sequence).padStart(6, '0')}`;
 }
 
 export class RedisOrderCodeGenerator implements OrderCodeGeneratorPort {

@@ -18,6 +18,7 @@ export function createRouteRouter(service: RouteService, authenticate: RequestHa
   const controller = createRouteController(service);
 
   router.get('/', ...validate(listRoutesValidators), controller.list);
+  router.get('/provinces', controller.provinces);
   router.get('/:id', ...validate(routeIdValidators), controller.getById);
 
   router.post(

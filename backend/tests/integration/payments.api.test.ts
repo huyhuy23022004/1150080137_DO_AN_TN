@@ -1,4 +1,4 @@
-﻿import type { Express } from 'express';
+import type { Express } from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app';
@@ -25,9 +25,9 @@ const CUSTOMER: AuthUserRecord = {
 
 const PAYMENT: VnpayCreateUrlResult = {
   ma_don_ve: '100',
-  ma_dinh_danh_don: 'FUTA261021000001',
+  ma_dinh_danh_don: 'MIKEY261021000001',
   so_tien: '640000.00',
-  payment_url: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_TxnRef=FUTA1',
+  payment_url: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_TxnRef=MIKEY1',
   het_han_thanh_toan: '2026-10-21T08:12:00.000Z',
 };
 
@@ -37,7 +37,7 @@ const PAID: VnpayProcessResult = {
   thanh_cong: true,
   already_confirmed: false,
   ma_don_ve: '100',
-  ma_dinh_danh_don: 'FUTA261021000001',
+  ma_dinh_danh_don: 'MIKEY261021000001',
   ma_giao_dich_vnpay: '14000001',
   trang_thai_don: 'DA_THANH_TOAN',
 };
@@ -99,7 +99,7 @@ describe('Payments API', () => {
   it('answers VNPAY IPN with HTTP 200 and RspCode', async () => {
     const response = await request(app)
       .get('/api/v1/payments/vnpay/ipn')
-      .query({ vnp_TxnRef: 'FUTA261021000001' });
+      .query({ vnp_TxnRef: 'MIKEY261021000001' });
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
@@ -113,7 +113,7 @@ describe('Payments API', () => {
 
     const response = await request(app)
       .get('/api/v1/payments/vnpay/ipn')
-      .query({ vnp_TxnRef: 'FUTA261021000001' });
+      .query({ vnp_TxnRef: 'MIKEY261021000001' });
 
     expect(response.status).toBe(200);
     expect(response.body.RspCode).toBe('99');
@@ -122,10 +122,24 @@ describe('Payments API', () => {
   it('returns the payment result on the browser return URL', async () => {
     const response = await request(app)
       .get('/api/v1/payments/vnpay/return')
-      .query({ vnp_TxnRef: 'FUTA261021000001', vnp_ResponseCode: '00' });
+      .query({ vnp_TxnRef: 'MIKEY261021000001', vnp_ResponseCode: '00' });
 
     expect(response.status).toBe(200);
     expect(response.body.data.ket_qua_thanh_toan.rsp_code).toBe('00');
+  });
+
+  it('returns an HTML result page for browser returns', async () => {
+    const response = await request(app)
+      .get('/api/v1/payments/vnpay/return')
+      .set('Accept', 'text/html')
+      .query({ vnp_TxnRef: 'MIKEY261021000001', vnp_ResponseCode: '00' });
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toContain('text/html');
+    expect(response.text).toContain('Mikey Bus');
+    expect(response.text).toContain('MIKEY261021000001');
+    expect(response.text).toContain('mikeybus://payment/result');
+    expect(response.text).toContain('vnpay_return');
   });
 
   it('maps invalid signatures on the return URL to a 400 response', async () => {
@@ -138,7 +152,7 @@ describe('Payments API', () => {
 
     const response = await request(app)
       .get('/api/v1/payments/vnpay/return')
-      .query({ vnp_TxnRef: 'FUTA261021000001' });
+      .query({ vnp_TxnRef: 'MIKEY261021000001' });
 
     expect(response.status).toBe(400);
     expect(response.body.code).toBe('PAYMENT_INVALID_SIGNATURE');

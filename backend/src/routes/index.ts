@@ -11,6 +11,9 @@ import { createBranchRouter } from '../modules/branches/branches.routes';
 import type { BranchService } from '../modules/branches/branches.service';
 import { createPaymentRouter } from '../modules/payments/payments.routes';
 import type { PaymentService } from '../modules/payments/payments.service';
+import { createPayrollRouter } from '../modules/payroll/payroll.routes';
+import type { PayrollService } from '../modules/payroll/payroll.service';
+import { createReportsRouter } from '../modules/reports/reports.routes';
 import { createRouteRouter } from '../modules/routes/routes.routes';
 import { createStatisticsRouter } from '../modules/statistics/statistics.routes';
 import type { StatisticsService } from '../modules/statistics/statistics.service';
@@ -43,6 +46,7 @@ export interface ApiRouterDependencies {
   paymentService: PaymentService;
   ticketService: TicketService;
   statisticsService: StatisticsService;
+  payrollService: PayrollService;
 }
 
 export function createApiRouter(dependencies: ApiRouterDependencies): Router {
@@ -53,7 +57,7 @@ export function createApiRouter(dependencies: ApiRouterDependencies): Router {
 
   router.get('/', (_req, res) => {
     sendSuccess(res, {
-      name: 'FUTA Bus System API',
+      name: 'Mikey Bus System API',
       version: 'v1',
       status: 'running',
     });
@@ -68,7 +72,7 @@ export function createApiRouter(dependencies: ApiRouterDependencies): Router {
   router.use('/routes', createRouteRouter(dependencies.routeService, authenticate));
   router.use('/branches', createBranchRouter(dependencies.branchService, authenticate));
   router.use('/users', createUserRouter(dependencies.userService, authenticate));
-  router.use('/trips', createTripRouter(dependencies.tripService));
+  router.use('/trips', createTripRouter(dependencies.tripService, authenticate));
   router.use('/driver/trips', createDriverTripRouter(dependencies.tripService, authenticate));
   router.use('/admin/trips', createAdminTripRouter(dependencies.tripService, authenticate));
   router.use(
@@ -78,6 +82,8 @@ export function createApiRouter(dependencies: ApiRouterDependencies): Router {
   router.use('/payments', createPaymentRouter(dependencies.paymentService, authenticate));
   router.use('/tickets', createTicketRouter(dependencies.ticketService, authenticate));
   router.use('/statistics', createStatisticsRouter(dependencies.statisticsService, authenticate));
+  router.use('/reports', createReportsRouter(dependencies.statisticsService, authenticate));
+  router.use('/payroll', createPayrollRouter(dependencies.payrollService, authenticate));
 
   return router;
 }

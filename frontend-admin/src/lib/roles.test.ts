@@ -67,10 +67,16 @@ describe('role helpers', () => {
     expect(canAssignRole(ROLES.TAI_XE, ROLES.KHACH_HANG)).toBe(false);
   });
 
-  it('returns Vietnamese labels', () => {
-    expect(getRoleLabel(ROLES.QUAN_TRI_VIEN)).toBe('Quản trị viên');
-    expect(getRoleLabel(ROLES.NHAN_VIEN_PHONG_VE)).toBe('Nhân viên phòng vé');
+  it('returns short Vietnamese labels for every role', () => {
+    expect(getRoleLabel(ROLES.QUAN_TRI_VIEN)).toBe('Quản trị');
+    expect(getRoleLabel(ROLES.QUAN_LY_CHI_NHANH)).toBe('QL chi nhánh');
+    expect(getRoleLabel(ROLES.NHAN_VIEN_PHONG_VE)).toBe('NV phòng vé');
+    expect(getRoleLabel(ROLES.DIEU_HANH)).toBe('Điều hành');
     expect(getRoleLabel(ROLES.TAI_XE)).toBe('Tài xế');
     expect(getRoleLabel(ROLES.KHACH_HANG)).toBe('Khách hàng');
+
+    for (const role of ALL_ROLES) {
+      expect(getRoleLabel(role)).not.toContain('...');
+    }
   });
 });

@@ -33,6 +33,9 @@ export interface TripRecord {
   thoi_gian_den_du_kien: string;
   gia_ve_co_ban: string;
   trang_thai: TripStatus;
+  ly_do_huy: string | null;
+  thoi_gian_huy: string | null;
+  doanh_thu: string;
   so_ghe_da_dat: number;
   so_ghe_dang_giu: number;
   so_ghe_trong: number;
@@ -106,9 +109,17 @@ export interface TripSeatMap {
   ghe: TripSeatMapSeat[];
 }
 
+export interface TripCancellationResult {
+  ma_chuyen: number;
+  danh_sach_ghe: string[];
+  so_ve_da_thanh_toan: number;
+}
+
 export interface TripRepositoryPort {
   search(filters: TripListFilters): Promise<{ items: TripRecord[]; total: number }>;
   list(filters: TripListFilters): Promise<{ items: TripRecord[]; total: number }>;
+  listForExport(filters: TripListFilters): Promise<TripRecord[]>;
+  findExpiredSapChayTrips(cutoffUtc: string, limit: number): Promise<TripRecord[]>;
   findById(id: number, executor?: DbExecutor): Promise<TripRecord | null>;
   lockTripRow(id: number, executor: DbExecutor): Promise<TripRecord | null>;
   findRouteById(id: number, executor?: DbExecutor): Promise<TripRouteInfo | null>;
@@ -136,6 +147,12 @@ export interface TripRepositoryPort {
   create(input: CreateTripInput, executor: DbExecutor): Promise<number>;
   update(id: number, input: UpdateTripInput, executor: DbExecutor): Promise<void>;
   updateStatus(id: number, status: TripStatus): Promise<void>;
+  cancelTrip(
+    id: number,
+    reason: string,
+    actorId: string | null,
+    executor: DbExecutor,
+  ): Promise<TripCancellationResult>;
   delete(id: number): Promise<boolean>;
   countTickets(id: number, executor?: DbExecutor): Promise<number>;
   findBookedSeatCodes(tripId: number, executor?: DbExecutor): Promise<Set<string>>;

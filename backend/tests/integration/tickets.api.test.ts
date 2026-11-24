@@ -20,6 +20,17 @@ const CUSTOMER: AuthUserRecord = {
   ten_vai_tro: 'KHACH_HANG',
 };
 
+const ADMIN: AuthUserRecord = {
+  ...CUSTOMER,
+  ma_nguoi_dung: '1',
+  ma_vai_tro: 1,
+  ma_chi_nhanh: null,
+  ho_va_ten: 'Quản trị viên',
+  so_dien_thoai: '0900000000',
+  email: null,
+  ten_vai_tro: 'QUAN_TRI_VIEN',
+};
+
 const DRIVER: AuthUserRecord = {
   ...CUSTOMER,
   ma_nguoi_dung: '3',
@@ -34,12 +45,12 @@ const DRIVER: AuthUserRecord = {
 const TICKET: TicketRecord = {
   ma_ve: '501',
   ma_don_ve: '100',
-  ma_dinh_danh_don: 'FUTA261021000001',
+  ma_dinh_danh_don: 'MIKEY261021000001',
   ma_chuyen: 10,
   ma_ghe: 1,
   ky_hieu_ghe: 'A1',
   gia_ve: '320000.00',
-  ma_qr_kiem_tra: 'FUTA1.token.signature',
+  ma_qr_kiem_tra: 'MIKEY1.token.signature',
   trang_thai_soat_ve: 'CHUA_LEN_XE',
   thoi_gian_soat_ve: null,
   tai_xe_soat_ve: null,
@@ -152,6 +163,16 @@ describe('Tickets API', () => {
     expect(service.getQrPng).toHaveBeenCalledWith('501', expect.anything());
   });
 
+  it('lets an internal admin read the ticket QR data URL', async () => {
+    const response = await request(app)
+      .get('/api/v1/tickets/501/qr')
+      .set('Authorization', bearer(context, ADMIN));
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.ma_qr_kiem_tra).toBe(TICKET.ma_qr_kiem_tra);
+    expect(response.body.data.qr_data_url).toContain('data:image/png;base64');
+  });
+
   it('lets a driver check in a ticket by QR token', async () => {
     const response = await request(app)
       .post('/api/v1/tickets/check-in')
@@ -163,6 +184,19 @@ describe('Tickets API', () => {
     expect(response.body.data.ve.trang_thai_soat_ve).toBe('DA_LEN_XE');
     expect(service.checkIn).toHaveBeenCalledWith(
       { ma_qr: TICKET.ma_qr_kiem_tra },
+      expect.objectContaining({ ten_vai_tro: 'TAI_XE' }),
+    );
+  });
+
+  it('lets a driver check in a walk-in passenger by ticket id', async () => {
+    const response = await request(app)
+      .post('/api/v1/tickets/check-in')
+      .set('Authorization', bearer(context, DRIVER))
+      .send({ ma_ve: TICKET.ma_ve });
+
+    expect(response.status).toBe(200);
+    expect(service.checkIn).toHaveBeenCalledWith(
+      { ma_qr: undefined, ma_ve: TICKET.ma_ve },
       expect.objectContaining({ ten_vai_tro: 'TAI_XE' }),
     );
   });

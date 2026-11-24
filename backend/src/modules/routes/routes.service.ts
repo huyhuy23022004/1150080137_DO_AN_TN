@@ -1,3 +1,4 @@
+import { HUB_PROVINCE, isSupportedProvince } from '../../common/constants';
 import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
 import { HTTP_STATUS } from '../../common/http-status';
@@ -17,6 +18,75 @@ import {
 
 function stopsError(message: string): AppError {
   return new AppError(HTTP_STATUS.UNPROCESSABLE_ENTITY, ERROR_CODES.ROUTE_STOPS_INVALID, message);
+}
+
+function provinceError(message: string): AppError {
+  return new AppError(
+    HTTP_STATUS.UNPROCESSABLE_ENTITY,
+    ERROR_CODES.ROUTE_PROVINCE_INVALID,
+    message,
+  );
+}
+
+function normalizeProvince(value: string, label: string): string {
+  const province = value.trim();
+
+  if (!isSupportedProvince(province)) {
+    throw provinceError(`${label} không thuộc phạm vi khai thác của Mikey Bus`);
+  }
+
+  return province;
+}
+
+function normalizeProvincePair(
+  tinhDiValue: string,
+  tinhDenValue: string,
+): { tinhDi: string; tinhDen: string } {
+  const tinhDi = normalizeProvince(tinhDiValue, 'Tỉnh/thành phố đi');
+  const tinhDen = normalizeProvince(tinhDenValue, 'Tỉnh/thành phố đến');
+
+  if (tinhDi === tinhDen) {
+    throw provinceError('Tỉnh đi và tỉnh đến không được trùng nhau');
+  }
+
+  if (tinhDi !== HUB_PROVINCE && tinhDen !== HUB_PROVINCE) {
+    throw provinceError(`Tuyến đường phải có điểm đi hoặc điểm đến là ${HUB_PROVINCE}`);
+  }
+
+  return { tinhDi, tinhDen };
+}
+
+function normalizeStopForCompare(stop: RouteStopInput): RouteStopInput {
+  return {
+    ten_diem_dung: stop.ten_diem_dung.trim(),
+    dia_chi: stop.dia_chi?.trim() || null,
+    loai_diem: stop.loai_diem,
+    thu_tu_dung: stop.thu_tu_dung,
+  };
+}
+
+function stopsEqual(current: RouteRecord['diem_dung'], next: RouteStopInput[]): boolean {
+  if (current.length !== next.length) {
+    return false;
+  }
+
+  const currentSorted = current
+    .map(normalizeStopForCompare)
+    .sort((left, right) => left.thu_tu_dung - right.thu_tu_dung);
+  const nextSorted = next
+    .map(normalizeStopForCompare)
+    .sort((left, right) => left.thu_tu_dung - right.thu_tu_dung);
+
+  return currentSorted.every((stop, index) => {
+    const candidate = nextSorted[index];
+    return (
+      candidate !== undefined &&
+      stop.ten_diem_dung === candidate.ten_diem_dung &&
+      stop.dia_chi === candidate.dia_chi &&
+      stop.loai_diem === candidate.loai_diem &&
+      stop.thu_tu_dung === candidate.thu_tu_dung
+    );
+  });
 }
 
 function validateStops(stops: RouteStopInput[]): RouteStopInput[] {
@@ -169,6 +239,7 @@ export class RouteService {
     const name = input.ten_tuyen.trim();
     const stops = validateStops(input.diem_dung);
     const distance = normalizeDistance(input.khoang_cach_km);
+    const { tinhDi, tinhDen } = normalizeProvincePair(input.tinh_di, input.tinh_den);
 
     if (await this.repository.nameExists(name)) {
       throw new AppError(
@@ -182,8 +253,8 @@ export class RouteService {
       const id = await this.repository.create(
         {
           ten_tuyen: name,
-          tinh_di: input.tinh_di.trim(),
-          tinh_den: input.tinh_den.trim(),
+          tinh_di: tinhDi,
+          tinh_den: tinhDen,
           khoang_cach_km: distance,
           thoi_gian_chay_du_kien: input.thoi_gian_chay_du_kien,
           trang_thai: normalizeStatus(input.trang_thai),
@@ -203,9 +274,10 @@ export class RouteService {
   }
 
   public async update(id: number, input: UpdateRouteInput): Promise<RouteRecord> {
-    await this.getById(id);
+    const existing = await this.getById(id);
     const name = input.ten_tuyen.trim();
     const distance = normalizeDistance(input.khoang_cach_km);
+    const { tinhDi, tinhDen } = normalizeProvincePair(input.tinh_di, input.tinh_den);
 
     if (await this.repository.nameExists(name, id)) {
       throw new AppError(
@@ -215,10 +287,11 @@ export class RouteService {
       );
     }
 
-    const replacementStops = input.diem_dung === undefined ? null : validateStops(input.diem_dung);
+    const submittedStops = input.diem_dung === undefined ? null : validateStops(input.diem_dung);
+    const stopsChanged = submittedStops !== null && !stopsEqual(existing.diem_dung, submittedStops);
 
     if (
-      replacementStops !== null &&
+      stopsChanged &&
       ((await this.repository.hasTrips(id)) || (await this.repository.hasOrders(id)))
     ) {
       throw new AppError(
@@ -233,8 +306,8 @@ export class RouteService {
         id,
         {
           ten_tuyen: name,
-          tinh_di: input.tinh_di.trim(),
-          tinh_den: input.tinh_den.trim(),
+          tinh_di: tinhDi,
+          tinh_den: tinhDen,
           khoang_cach_km: distance,
           thoi_gian_chay_du_kien: input.thoi_gian_chay_du_kien,
           trang_thai: normalizeStatus(input.trang_thai),
@@ -242,8 +315,8 @@ export class RouteService {
         connection,
       );
 
-      if (replacementStops !== null) {
-        await this.repository.replaceStops(id, replacementStops, connection);
+      if (stopsChanged && submittedStops !== null) {
+        await this.repository.replaceStops(id, submittedStops, connection);
       }
 
       const updated = await this.repository.findById(id, connection);

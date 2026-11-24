@@ -30,16 +30,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { QueryErrorAlert } from '@/components/common/QueryErrorAlert';
 import { formatCurrency, formatTime } from '@/lib/format';
+import { calculateSeatPrice, seatTypeLabel } from '@/lib/ticket-pricing';
 import { holdSeats, releaseSeats, extendSeats } from '@/lib/socket';
 import { useRouteOptions } from '@/features/routes/hooks';
 import type { PaymentMethod } from '@/types/booking';
-import type {
-  CounterSeat,
-  CounterSeatMap,
-  CreatedCounterBooking,
-  CreateCounterBookingResult,
-} from '@/types/counter';
+import type { CounterSeat, CounterSeatMap, CreateCounterBookingResult } from '@/types/counter';
 import type { RouteStop } from '@/types/route';
+import { TicketQrList } from '@/features/orders/TicketQrList';
 import { SeatMapBoard } from '../SeatMapBoard';
 import {
   useCounterQuote,
@@ -118,6 +115,23 @@ export function CounterPage() {
   const stops = tripDetailQuery.data?.diem_dung ?? [];
   const selectedTrip = trips.find((trip) => trip.ma_chuyen === tripId);
   const seatMap: CounterSeatMap | null = seatMapQuery.data ?? null;
+  const quoteSeatByCode = new Map(
+    (quoteQuery.data?.danh_sach_ghe ?? []).map((seat) => [seat.ky_hieu_ghe, seat]),
+  );
+  const seatTypeByCode = new Map(
+    (seatMap?.ghe ?? []).map((seat) => [seat.ky_hieu_ghe, seat.loai_cho]),
+  );
+
+  function seatTypeFor(code: string): string {
+    return quoteSeatByCode.get(code)?.loai_cho ?? seatTypeByCode.get(code) ?? 'THUONG';
+  }
+
+  function seatPriceFor(code: string): string {
+    return (
+      quoteSeatByCode.get(code)?.gia_ve ??
+      String(calculateSeatPrice(selectedTrip?.gia_ve_co_ban ?? 0, seatTypeFor(code)))
+    );
+  }
 
   useEffect(() => {
     if (!tripDetailQuery.data) {
@@ -413,17 +427,35 @@ export function CounterPage() {
                     {selectedSeats.length === 0 ? (
                       <Typography.Text type="secondary">Chưa chọn ghế</Typography.Text>
                     ) : (
-                      selectedSeats.map((seat) => (
-                        <Tag key={seat} color="orange">
-                          {seat}
-                        </Tag>
-                      ))
+                      selectedSeats.map((seat) => {
+                        const seatType = seatTypeFor(seat);
+
+                        return (
+                          <Tag key={seat} color={seatType === 'VIP' ? 'gold' : 'blue'}>
+                            {seat} · {seatTypeLabel(seatType)} ·{' '}
+                            {formatCurrency(seatPriceFor(seat))}
+                          </Tag>
+                        );
+                      })
                     )}
                   </div>
                 </div>
 
                 {quoteQuery.error ? (
                   <QueryErrorAlert error={quoteQuery.error} title="Không thể báo giá" />
+                ) : null}
+
+                {quoteQuery.data ? (
+                  <div className="counter-quote-breakdown">
+                    {quoteQuery.data.danh_sach_ghe.map((seat) => (
+                      <div key={seat.ky_hieu_ghe} className="counter-quote-row">
+                        <span>
+                          {seat.ky_hieu_ghe} · {seatTypeLabel(seat.loai_cho)}
+                        </span>
+                        <span>{formatCurrency(seat.gia_ve)}</span>
+                      </div>
+                    ))}
+                  </div>
                 ) : null}
 
                 <div className="counter-quote">
@@ -531,6 +563,7 @@ export function CounterPage() {
       <Modal
         open={Boolean(result)}
         title="Tạo đơn thành công"
+        width={640}
         onCancel={() => setResult(null)}
         footer={[
           <Button key="close" type="primary" onClick={() => setResult(null)}>
@@ -545,7 +578,7 @@ export function CounterPage() {
 }
 
 function BookingResultContent({ result }: { result: CreateCounterBookingResult }) {
-  const booking: CreatedCounterBooking = result.don_dat_ve;
+  const booking = result.don_dat_ve;
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
@@ -570,6 +603,18 @@ function BookingResultContent({ result }: { result: CreateCounterBookingResult }
           <Typography.Text strong>{formatCurrency(booking.tong_tien)}</Typography.Text>
         </div>
       </div>
+      {booking.trang_thai_don === 'DA_THANH_TOAN' ? (
+        <div>
+          <Typography.Title level={5}>Mã QR vé</Typography.Title>
+          <TicketQrList
+            tickets={booking.chi_tiet_ve}
+            orderCode={booking.ma_dinh_danh_don}
+            customerName={booking.ho_ten_khach}
+            customerPhone={booking.so_dien_thoai_khach}
+            tripLabel={`Chuyến #${booking.ma_chuyen} · Đón #${booking.ma_diem_don} · Trả #${booking.ma_diem_tra}`}
+          />
+        </div>
+      ) : null}
       {result.payment_url ? (
         <Button type="primary" href={result.payment_url} target="_blank">
           Mở trang thanh toán VNPAY

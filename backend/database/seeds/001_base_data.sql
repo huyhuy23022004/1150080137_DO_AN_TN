@@ -64,41 +64,103 @@ INSERT IGNORE INTO `xe` (`ma_loai_xe`, `bien_so_xe`, `hang_san_xuat`, `trang_tha
 (@ma_loai_xe, '51B-289.45', 'Thaco Universe', 'HOAT_DONG'),
 (@ma_loai_xe, '51B-312.88', 'Hyundai Universe', 'HOAT_DONG');
 
--- 5. Tuyến đường Sài Gòn - Đà Lạt
+-- 5. Tuyến đường mẫu: TP. Hồ Chí Minh <-> các tỉnh
+-- Phạm vi khai thác: một trong hai đầu bắt buộc là TP. Hồ Chí Minh.
+
 INSERT INTO `tuyen_duong`
 (`ten_tuyen`, `tinh_di`, `tinh_den`, `khoang_cach_km`, `thoi_gian_chay_du_kien`)
-SELECT 'Sài Gòn - Đà Lạt', 'TP. Hồ Chí Minh', 'Lâm Đồng', 305.00, 390
+SELECT 'TP. Hồ Chí Minh - Lâm Đồng (Đà Lạt)', 'TP. Hồ Chí Minh', 'Lâm Đồng', 305.00, 390
 WHERE NOT EXISTS (
-    SELECT 1 FROM `tuyen_duong` WHERE `ten_tuyen` = 'Sài Gòn - Đà Lạt'
+    SELECT 1 FROM `tuyen_duong` WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Lâm Đồng (Đà Lạt)'
 );
-
-SET @ma_tuyen := (
+SET @route_lam_dong := (
     SELECT `ma_tuyen` FROM `tuyen_duong`
-    WHERE `ten_tuyen` = 'Sài Gòn - Đà Lạt'
+    WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Lâm Đồng (Đà Lạt)'
     LIMIT 1
 );
 
--- 6. Điểm dừng
 INSERT INTO `diem_dung` (`ma_tuyen`, `ten_diem_dung`, `dia_chi`, `loai_diem`, `thu_tu_dung`)
-SELECT @ma_tuyen, 'Bến xe Miền Tây', '395 Kinh Dương Vương, An Lạc, Bình Tân', 'DON', 1
+SELECT @route_lam_dong, stop.`ten_diem_dung`, stop.`dia_chi`, stop.`loai_diem`, stop.`thu_tu_dung`
+FROM (
+    SELECT 'Bến xe Miền Tây' AS `ten_diem_dung`, '395 Kinh Dương Vương, An Lạc, Bình Tân' AS `dia_chi`, 'DON' AS `loai_diem`, 1 AS `thu_tu_dung`
+    UNION ALL SELECT 'VP Lê Hồng Phong', '272 Tô Hiến Thành, Quận 10', 'DON', 2
+    UNION ALL SELECT 'Trạm dừng chân Madagui', 'Đạ Huoai, Lâm Đồng', 'TRUNG_CHUYEN', 3
+    UNION ALL SELECT 'Bến xe Liên tỉnh Đà Lạt', '01 Tô Hiến Thành, Phường 3, Đà Lạt', 'TRA', 4
+) AS stop
 WHERE NOT EXISTS (
-    SELECT 1 FROM `diem_dung` WHERE `ma_tuyen` = @ma_tuyen AND `ten_diem_dung` = 'Bến xe Miền Tây'
+    SELECT 1 FROM `diem_dung` d
+    WHERE d.`ma_tuyen` = @route_lam_dong AND d.`ten_diem_dung` = stop.`ten_diem_dung`
+);
+
+INSERT INTO `tuyen_duong`
+(`ten_tuyen`, `tinh_di`, `tinh_den`, `khoang_cach_km`, `thoi_gian_chay_du_kien`)
+SELECT 'TP. Hồ Chí Minh - Cần Thơ', 'TP. Hồ Chí Minh', 'Cần Thơ', 170.00, 210
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tuyen_duong` WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Cần Thơ'
+);
+SET @route_can_tho := (
+    SELECT `ma_tuyen` FROM `tuyen_duong`
+    WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Cần Thơ'
+    LIMIT 1
 );
 
 INSERT INTO `diem_dung` (`ma_tuyen`, `ten_diem_dung`, `dia_chi`, `loai_diem`, `thu_tu_dung`)
-SELECT @ma_tuyen, 'Trạm Hàng Xanh', 'Điện Biên Phủ, Phường 21, Bình Thạnh', 'DON', 2
+SELECT @route_can_tho, stop.`ten_diem_dung`, stop.`dia_chi`, stop.`loai_diem`, stop.`thu_tu_dung`
+FROM (
+    SELECT 'Bến xe Miền Tây' AS `ten_diem_dung`, '395 Kinh Dương Vương, An Lạc, Bình Tân' AS `dia_chi`, 'DON' AS `loai_diem`, 1 AS `thu_tu_dung`
+    UNION ALL SELECT 'VP Lê Hồng Phong', '272 Tô Hiến Thành, Quận 10', 'DON', 2
+    UNION ALL SELECT 'Trạm dừng chân Mỹ Thuận', 'Quốc lộ 1A, Vĩnh Long', 'TRUNG_CHUYEN', 3
+    UNION ALL SELECT 'Bến xe Cần Thơ', '91B Nguyễn Văn Linh, Ninh Kiều', 'TRA', 4
+) AS stop
 WHERE NOT EXISTS (
-    SELECT 1 FROM `diem_dung` WHERE `ma_tuyen` = @ma_tuyen AND `ten_diem_dung` = 'Trạm Hàng Xanh'
+    SELECT 1 FROM `diem_dung` d
+    WHERE d.`ma_tuyen` = @route_can_tho AND d.`ten_diem_dung` = stop.`ten_diem_dung`
+);
+
+INSERT INTO `tuyen_duong`
+(`ten_tuyen`, `tinh_di`, `tinh_den`, `khoang_cach_km`, `thoi_gian_chay_du_kien`)
+SELECT 'TP. Hồ Chí Minh - Bà Rịa - Vũng Tàu', 'TP. Hồ Chí Minh', 'Bà Rịa - Vũng Tàu', 100.00, 150
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tuyen_duong` WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Bà Rịa - Vũng Tàu'
+);
+SET @route_vung_tau := (
+    SELECT `ma_tuyen` FROM `tuyen_duong`
+    WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Bà Rịa - Vũng Tàu'
+    LIMIT 1
 );
 
 INSERT INTO `diem_dung` (`ma_tuyen`, `ten_diem_dung`, `dia_chi`, `loai_diem`, `thu_tu_dung`)
-SELECT @ma_tuyen, 'Trạm dừng chân Madagui', 'Đạ Huoai, Lâm Đồng', 'TRUNG_CHUYEN', 3
+SELECT @route_vung_tau, stop.`ten_diem_dung`, stop.`dia_chi`, stop.`loai_diem`, stop.`thu_tu_dung`
+FROM (
+    SELECT 'Bến xe Miền Đông mới' AS `ten_diem_dung`, '501 Hoàng Hữu Nam, Long Bình, Thủ Đức' AS `dia_chi`, 'DON' AS `loai_diem`, 1 AS `thu_tu_dung`
+    UNION ALL SELECT 'VP Lê Hồng Phong', '272 Tô Hiến Thành, Quận 10', 'DON', 2
+    UNION ALL SELECT 'Bến xe Vũng Tàu', '181 Nguyễn Thái Học, Phường 7, Vũng Tàu', 'TRA', 3
+) AS stop
 WHERE NOT EXISTS (
-    SELECT 1 FROM `diem_dung` WHERE `ma_tuyen` = @ma_tuyen AND `ten_diem_dung` = 'Trạm dừng chân Madagui'
+    SELECT 1 FROM `diem_dung` d
+    WHERE d.`ma_tuyen` = @route_vung_tau AND d.`ten_diem_dung` = stop.`ten_diem_dung`
+);
+
+INSERT INTO `tuyen_duong`
+(`ten_tuyen`, `tinh_di`, `tinh_den`, `khoang_cach_km`, `thoi_gian_chay_du_kien`)
+SELECT 'TP. Hồ Chí Minh - Khánh Hòa (Nha Trang)', 'TP. Hồ Chí Minh', 'Khánh Hòa', 440.00, 480
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tuyen_duong` WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Khánh Hòa (Nha Trang)'
+);
+SET @route_nha_trang := (
+    SELECT `ma_tuyen` FROM `tuyen_duong`
+    WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Khánh Hòa (Nha Trang)'
+    LIMIT 1
 );
 
 INSERT INTO `diem_dung` (`ma_tuyen`, `ten_diem_dung`, `dia_chi`, `loai_diem`, `thu_tu_dung`)
-SELECT @ma_tuyen, 'Bến xe Liên tỉnh Đà Lạt', '01 Tô Hiến Thành, Phường 3, Đà Lạt', 'TRA', 4
+SELECT @route_nha_trang, stop.`ten_diem_dung`, stop.`dia_chi`, stop.`loai_diem`, stop.`thu_tu_dung`
+FROM (
+    SELECT 'Bến xe Miền Đông mới' AS `ten_diem_dung`, '501 Hoàng Hữu Nam, Long Bình, Thủ Đức' AS `dia_chi`, 'DON' AS `loai_diem`, 1 AS `thu_tu_dung`
+    UNION ALL SELECT 'Trạm dừng chân Phan Thiết', 'Quốc lộ 1A, Phan Thiết, Bình Thuận', 'TRUNG_CHUYEN', 2
+    UNION ALL SELECT 'Bến xe Nha Trang', '58 Trần Phú, Nha Trang, Khánh Hòa', 'TRA', 3
+) AS stop
 WHERE NOT EXISTS (
-    SELECT 1 FROM `diem_dung` WHERE `ma_tuyen` = @ma_tuyen AND `ten_diem_dung` = 'Bến xe Liên tỉnh Đà Lạt'
+    SELECT 1 FROM `diem_dung` d
+    WHERE d.`ma_tuyen` = @route_nha_trang AND d.`ten_diem_dung` = stop.`ten_diem_dung`
 );

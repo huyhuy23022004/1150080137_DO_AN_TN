@@ -34,7 +34,7 @@ const CUSTOMER_ACTOR: BookingActor = {
 
 const LIST_ITEM: BookingListRecord = {
   ma_don_ve: '100',
-  ma_dinh_danh_don: 'FUTA261021000123',
+  ma_dinh_danh_don: 'MIKEY261021000123',
   ma_khach_hang: null,
   ho_ten_khach: 'Lê Văn Khách',
   so_dien_thoai_khach: '0909999999',
@@ -62,7 +62,7 @@ const LIST_ITEM: BookingListRecord = {
 function buildOrder(overrides: Partial<BookingRecord> = {}): BookingRecord {
   return {
     ma_don_ve: '100',
-    ma_dinh_danh_don: 'FUTA261021000123',
+    ma_dinh_danh_don: 'MIKEY261021000123',
     ma_chuyen: 10,
     ma_khach_hang: null,
     ho_ten_khach: 'Lê Văn Khách',
@@ -73,6 +73,10 @@ function buildOrder(overrides: Partial<BookingRecord> = {}): BookingRecord {
     ma_diem_don: 1,
     ma_diem_tra: 2,
     tong_tien: '320000.00',
+    so_tien_hoan: '0.00',
+    ly_do_hoan: null,
+    thoi_gian_hoan: null,
+    nguoi_hoan: null,
     trang_thai_don: 'CHO_THANH_TOAN',
     thoi_gian_tao: NOW.toISOString(),
     chi_tiet_ve: [],
@@ -90,7 +94,7 @@ function createHarness() {
   const service = new BookingService({
     repository,
     seatLocks: {} as unknown as SeatLockService,
-    orderCodeGenerator: { next: vi.fn(async () => 'FUTA261021009999') },
+    orderCodeGenerator: { next: vi.fn(async () => 'MIKEY261021009999') },
     idempotencyStore: {
       get: vi.fn(async () => null),
       set: vi.fn(async () => undefined),
@@ -177,17 +181,17 @@ describe('BookingService list và tra cứu theo mã', () => {
     const { service, repository } = createHarness();
     vi.mocked(repository.findOrderByIdentifier).mockResolvedValue(buildOrder());
 
-    const result = await service.getByCode(' futa261021000123 ', BRANCH_ACTOR);
+    const result = await service.getByCode(' mikey261021000123 ', BRANCH_ACTOR);
 
-    expect(repository.findOrderByIdentifier).toHaveBeenCalledWith('FUTA261021000123');
-    expect(result.ma_dinh_danh_don).toBe('FUTA261021000123');
+    expect(repository.findOrderByIdentifier).toHaveBeenCalledWith('MIKEY261021000123');
+    expect(result.ma_dinh_danh_don).toBe('MIKEY261021000123');
     expect(result.thoi_gian_het_han).toBe('2026-10-21T08:15:00.000Z');
   });
 
   it('trả lỗi khi mã đơn không tồn tại', async () => {
     const { service } = createHarness();
 
-    await expect(service.getByCode('FUTA261021000404', ADMIN_ACTOR)).rejects.toMatchObject({
+    await expect(service.getByCode('MIKEY261021000404', ADMIN_ACTOR)).rejects.toMatchObject({
       code: ERROR_CODES.BOOKING_NOT_FOUND,
     });
   });
@@ -198,7 +202,7 @@ describe('BookingService list và tra cứu theo mã', () => {
       buildOrder({ ma_chi_nhanh_ban: 2 }),
     );
 
-    await expect(service.getByCode('FUTA261021000123', BRANCH_ACTOR)).rejects.toMatchObject({
+    await expect(service.getByCode('MIKEY261021000123', BRANCH_ACTOR)).rejects.toMatchObject({
       code: ERROR_CODES.FORBIDDEN,
     });
   });

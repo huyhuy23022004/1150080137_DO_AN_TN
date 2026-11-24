@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useCallback, useLayoutEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ticketsApi } from '../../api/endpoints/tickets';
 import { tripsApi } from '../../api/endpoints/trips';
 import { getErrorMessage } from '../../api/errors';
+import { AccountQuickActions } from '../../components/AccountQuickActions';
 import { Button } from '../../components/Button';
 import { InlineNotice } from '../../components/InlineNotice';
 import { Screen } from '../../components/Screen';
@@ -27,32 +28,68 @@ const statusTone = {
   HUY: { background: colors.dangerSoft, foreground: colors.danger },
 } as const;
 
-function PassengerRow({ passenger }: { passenger: Passenger }) {
+function PassengerRow({
+  passenger,
+  checkingIn,
+  onCheckIn,
+}: {
+  passenger: Passenger;
+  checkingIn: boolean;
+  onCheckIn: (passenger: Passenger) => void;
+}) {
   const checkedIn = passenger.trang_thai_soat_ve === 'DA_LEN_XE';
 
   return (
     <View style={styles.passengerRow}>
-      <View style={[styles.passengerIcon, checkedIn ? styles.passengerIconChecked : null]}>
-        <Ionicons
-          name={checkedIn ? 'checkmark' : 'person-outline'}
-          size={18}
-          color={checkedIn ? colors.success : colors.muted}
-        />
-      </View>
-      <View style={styles.passengerInfo}>
-        <Text style={styles.passengerName}>{passenger.ho_ten_khach}</Text>
-        <Text style={styles.passengerMeta}>
-          {passenger.so_dien_thoai_khach} · {passenger.ma_dinh_danh_don}
-        </Text>
-        {checkedIn && passenger.thoi_gian_soat_ve ? (
-          <Text style={styles.checkedTime}>
-            Đã lên xe lúc {formatDateTime(passenger.thoi_gian_soat_ve)}
+      <View style={styles.passengerMain}>
+        <View style={[styles.passengerIcon, checkedIn ? styles.passengerIconChecked : null]}>
+          <Ionicons
+            name={checkedIn ? 'checkmark' : 'person-outline'}
+            size={18}
+            color={checkedIn ? colors.success : colors.muted}
+          />
+        </View>
+        <View style={styles.passengerInfo}>
+          <Text style={styles.passengerName}>{passenger.ho_ten_khach}</Text>
+          <Text style={styles.passengerMeta}>
+            {passenger.so_dien_thoai_khach} · {passenger.ma_dinh_danh_don}
           </Text>
-        ) : null}
+          <Text style={[styles.passengerStatus, checkedIn ? styles.passengerStatusChecked : null]}>
+            {checkedIn ? 'Đã lên xe' : 'Chưa lên xe'}
+          </Text>
+          {checkedIn && passenger.thoi_gian_soat_ve ? (
+            <Text style={styles.checkedTime}>
+              Đã lên xe lúc {formatDateTime(passenger.thoi_gian_soat_ve)}
+            </Text>
+          ) : null}
+        </View>
+        <View style={styles.seatBadge}>
+          <Text style={styles.seatText}>{passenger.ky_hieu_ghe}</Text>
+        </View>
       </View>
-      <View style={styles.seatBadge}>
-        <Text style={styles.seatText}>{passenger.ky_hieu_ghe}</Text>
-      </View>
+
+      {!checkedIn ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Xác nhận ${passenger.ho_ten_khach} lên xe`}
+          disabled={checkingIn}
+          onPress={() => onCheckIn(passenger)}
+          style={({ pressed }) => [
+            styles.checkInButton,
+            pressed ? styles.checkInButtonPressed : null,
+            checkingIn ? styles.checkInButtonDisabled : null,
+          ]}
+        >
+          {checkingIn ? (
+            <ActivityIndicator size="small" color={colors.white} />
+          ) : (
+            <Ionicons name="checkmark-circle-outline" size={18} color={colors.white} />
+          )}
+          <Text style={styles.checkInText}>
+            {checkingIn ? 'Đang xác nhận...' : 'Xác nhận lên xe'}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -64,6 +101,13 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [checkingInId, setCheckingInId] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => <AccountQuickActions />,
+    });
+  }, [navigation]);
 
   const load = useCallback(
     async (refresh = false) => {
@@ -101,6 +145,54 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
   useAppResume(() => {
     void load(true);
   });
+
+  const handleCheckIn = async (passenger: Passenger): Promise<void> => {
+    if (checkingInId) {
+      return;
+    }
+
+    setCheckingInId(passenger.ma_ve);
+
+    try {
+      const result = await ticketsApi.checkIn({ ma_ve: passenger.ma_ve });
+      const checkedAt = result.ve.thoi_gian_soat_ve ?? new Date().toISOString();
+
+      setPassengers((current) => {
+        if (!current) {
+          return current;
+        }
+
+        const danhSach = current.danh_sach.map((item) =>
+          item.ma_ve === passenger.ma_ve
+            ? {
+                ...item,
+                trang_thai_soat_ve: 'DA_LEN_XE' as const,
+                thoi_gian_soat_ve: checkedAt,
+              }
+            : item,
+        );
+        const daLenXe = danhSach.filter((item) => item.trang_thai_soat_ve === 'DA_LEN_XE').length;
+
+        return {
+          ...current,
+          danh_sach: danhSach,
+          da_len_xe: daLenXe,
+          chua_len_xe: danhSach.length - daLenXe,
+        };
+      });
+
+      Alert.alert(
+        result.already_checked_in ? 'Đã soát vé trước đó' : 'Xác nhận lên xe thành công',
+        result.already_checked_in
+          ? `Khách ${passenger.ho_ten_khach} đã được xác nhận lên xe.`
+          : `Đã xác nhận ${passenger.ho_ten_khach} lên xe.`,
+      );
+    } catch (checkInError) {
+      Alert.alert('Không thể soát vé', getErrorMessage(checkInError));
+    } finally {
+      setCheckingInId(null);
+    }
+  };
 
   if (loading && !trip) {
     return <LoadingView message="Đang tải chi tiết chuyến..." />;
@@ -188,7 +280,14 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
         ) : (
           <View style={styles.passengerList}>
             {list.map((passenger) => (
-              <PassengerRow key={passenger.ma_ve} passenger={passenger} />
+              <PassengerRow
+                key={passenger.ma_ve}
+                passenger={passenger}
+                checkingIn={checkingInId === passenger.ma_ve}
+                onCheckIn={(item) => {
+                  void handleCheckIn(item);
+                }}
+              />
             ))}
           </View>
         )}
@@ -320,12 +419,15 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   passengerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
+    gap: spacing.sm,
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.md,
     padding: spacing.md,
+  },
+  passengerMain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
   },
   passengerIcon: {
     width: 36,
@@ -351,6 +453,14 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.muted,
   },
+  passengerStatus: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.warning,
+  },
+  passengerStatusChecked: {
+    color: colors.success,
+  },
   checkedTime: {
     fontSize: 10,
     color: colors.success,
@@ -370,6 +480,27 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     color: colors.text,
+  },
+  checkInButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    minHeight: 38,
+    borderRadius: radius.sm,
+    backgroundColor: colors.brand,
+    paddingHorizontal: spacing.md,
+  },
+  checkInButtonPressed: {
+    opacity: 0.82,
+  },
+  checkInButtonDisabled: {
+    opacity: 0.65,
+  },
+  checkInText: {
+    color: colors.white,
+    fontSize: 12,
+    fontWeight: '800',
   },
   emptyState: {
     alignItems: 'center',

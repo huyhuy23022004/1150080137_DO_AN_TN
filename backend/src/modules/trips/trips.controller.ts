@@ -1,7 +1,9 @@
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import { asyncHandler } from '../../common/async-handler';
 import { HTTP_STATUS } from '../../common/http-status';
 import { sendSuccess } from '../../common/response';
+import { XLSX_CONTENT_TYPE } from '../../utils/excel';
+import { buildTripsWorkbook } from './trips.excel';
 import type { TripService } from './trips.service';
 
 export interface TripController {
@@ -14,11 +16,66 @@ export interface TripController {
   create: RequestHandler;
   update: RequestHandler;
   changeStatus: RequestHandler;
+  cancel: RequestHandler;
+  exportExcel: RequestHandler;
   delete: RequestHandler;
 }
 
 function parseId(value: unknown): number {
   return Number(value);
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+function todayVietnam(): string {
+  const shifted = new Date(Date.now() + 7 * 3_600_000);
+  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(
+    shifted.getUTCDate(),
+  )}`;
+}
+
+function resolveExportPeriod(req: Request): {
+  tu_ngay?: string;
+  den_ngay?: string;
+  label: string;
+} {
+  const periodType = String(req.query.periodType ?? 'all');
+  const now = new Date(Date.now() + 7 * 3_600_000);
+  const currentYear = now.getUTCFullYear();
+  const currentMonth = now.getUTCMonth() + 1;
+
+  if (periodType === 'day') {
+    const date = String(req.query.date ?? todayVietnam());
+    return { tu_ngay: date, den_ngay: date, label: date };
+  }
+
+  if (periodType === 'month') {
+    const month = Number(req.query.month ?? currentMonth);
+    const year = Number(req.query.year ?? currentYear);
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const from = `${year}-${pad(month)}-01`;
+    const to = `${year}-${pad(month)}-${pad(lastDay)}`;
+    return { tu_ngay: from, den_ngay: to, label: `${year}_${pad(month)}` };
+  }
+
+  if (periodType === 'year') {
+    const year = Number(req.query.year ?? currentYear);
+    return {
+      tu_ngay: `${year}-01-01`,
+      den_ngay: `${year}-12-31`,
+      label: String(year),
+    };
+  }
+
+  if (periodType === 'range') {
+    const from = String(req.query.from ?? todayVietnam());
+    const to = String(req.query.to ?? from);
+    return { tu_ngay: from, den_ngay: to, label: `${from}_${to}` };
+  }
+
+  return { label: 'Tat_ca' };
 }
 
 export function createTripController(service: TripService): TripController {
@@ -121,6 +178,40 @@ export function createTripController(service: TripService): TripController {
       const body = req.body as { trang_thai: string };
       const trip = await service.changeStatus(parseId(req.params.id), body.trang_thai, req.scope);
       sendSuccess(res, { chuyen_xe: trip });
+    }),
+
+    cancel: asyncHandler(async (req, res) => {
+      const body = req.body as { ly_do_huy?: string };
+      const trip = await service.cancel(
+        parseId(req.params.id),
+        body.ly_do_huy,
+        req.scope,
+        req.user?.ma_nguoi_dung ?? null,
+      );
+      sendSuccess(res, { chuyen_xe: trip });
+    }),
+
+    exportExcel: asyncHandler(async (req, res) => {
+      const period = resolveExportPeriod(req);
+      const trips = await service.listForExport(
+        {
+          ma_tuyen: req.query.routeId ?? req.query.ma_tuyen,
+          trang_thai: typeof req.query.status === 'string' ? req.query.status : undefined,
+          tu_ngay: period.tu_ngay,
+          den_ngay: period.den_ngay,
+        },
+        req.scope,
+      );
+      const buffer = await buildTripsWorkbook(trips, period.label);
+      const filename = `Lich_su_chuyen_xe_Mikey_${period.label.replaceAll(
+        /[^0-9A-Za-z_-]/g,
+        '_',
+      )}.xlsx`;
+
+      res.setHeader('Content-Type', XLSX_CONTENT_TYPE);
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+      res.send(buffer);
     }),
 
     delete: asyncHandler(async (req, res) => {

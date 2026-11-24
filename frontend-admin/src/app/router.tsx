@@ -65,6 +65,11 @@ const OrdersPage = lazy(async () => {
   return { default: module.OrdersPage };
 });
 
+const PayrollPage = lazy(async () => {
+  const module = await import('@/features/payroll/pages/PayrollPage');
+  return { default: module.PayrollPage };
+});
+
 function withSuspense(element: ReactNode): ReactNode {
   return <Suspense fallback={<FullPageLoading message="Đang tải trang..." />}>{element}</Suspense>;
 }
@@ -107,6 +112,7 @@ export function AppRouter() {
         <Route path="trips" element={withRoles('/trips', <TripsPage />)} />
         <Route path="counter" element={withRoles('/counter', <CounterPage />)} />
         <Route path="orders" element={withRoles('/orders', <OrdersPage />)} />
+        <Route path="payroll" element={withRoles('/payroll', <PayrollPage />)} />
         <Route
           path="profile"
           element={<RoleGuard roles={PROFILE_ROLES}>{withSuspense(<ProfilePage />)}</RoleGuard>}

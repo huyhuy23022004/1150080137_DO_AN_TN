@@ -117,11 +117,35 @@ vi.mock('../hooks', () => ({
     error: null,
     refetch: vi.fn(),
   }),
-  useCounterQuote: () => ({
-    data: { tong_tien: '250000.00' },
-    isFetching: false,
-    error: null,
-  }),
+  useCounterQuote: (_tripId: number | null, seatCodes: string[]) => {
+    const prices: Record<string, { loai_cho: string; gia_ve: string }> = {
+      A01: { loai_cho: 'VIP', gia_ve: '300000.00' },
+      A02: { loai_cho: 'THUONG', gia_ve: '250000.00' },
+      B01: { loai_cho: 'THUONG', gia_ve: '250000.00' },
+    };
+    const danhSachGhe = seatCodes.map((code) => ({
+      ky_hieu_ghe: code,
+      loai_cho: prices[code]?.loai_cho ?? 'THUONG',
+      gia_ve: prices[code]?.gia_ve ?? '250000.00',
+      trang_thai: 'TRONG',
+    }));
+    const total = danhSachGhe.reduce((sum, seat) => sum + Number(seat.gia_ve), 0);
+
+    return {
+      data:
+        seatCodes.length > 0
+          ? {
+              ma_chuyen: 101,
+              danh_sach_ghe: danhSachGhe,
+              so_ghe_trong: danhSachGhe.length,
+              tong_tien: total.toFixed(2),
+              tien_te: 'VND',
+            }
+          : undefined,
+      isFetching: false,
+      error: null,
+    };
+  },
   useCreateCounterBooking: () => ({
     mutateAsync: vi.fn(),
     isPending: false,
@@ -142,6 +166,25 @@ describe('CounterPage', () => {
     expect(screen.getByRole('heading', { name: /Phòng vé/ })).toBeInTheDocument();
     expect(screen.getByText(/Realtime đang kết nối/)).toBeInTheDocument();
     expect(screen.getByText(/Chọn chuyến xe để bắt đầu bán vé/)).toBeInTheDocument();
+  });
+
+  it('shows the seat type, unit price and backend quote total', async () => {
+    const user = userEvent.setup();
+    const { container } = renderWithProviders(<CounterPage />);
+
+    const comboboxes = screen.getAllByRole('combobox');
+    fireEvent.mouseDown(comboboxes[1]!);
+    await user.click(await screen.findByText(/07:00/));
+
+    const seat = await screen.findByRole('button', { name: 'A01' });
+    await user.click(seat);
+
+    await waitFor(() => {
+      expect(container.querySelector('.counter-quote-breakdown')?.textContent).toContain(
+        'A01 · VIP',
+      );
+      expect(container.querySelector('.counter-quote strong')?.textContent).toContain('300.000');
+    });
   });
 
   it('selects a trip and holds a seat through Socket.IO', async () => {

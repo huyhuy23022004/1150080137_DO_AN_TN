@@ -76,6 +76,33 @@ export const bookingIdValidators: ValidationChain[] = [
   param('id').isInt({ min: 1 }).withMessage('ID đơn đặt vé không hợp lệ'),
 ];
 
+export const refundBookingValidators: ValidationChain[] = [
+  body('ly_do')
+    .isString()
+    .trim()
+    .isLength({ min: 5, max: 500 })
+    .withMessage('Lý do hoàn tiền phải có từ 5 đến 500 ký tự'),
+  body('so_tien_hoan')
+    .optional()
+    .isFloat({ gt: 0 })
+    .withMessage('Số tiền hoàn phải lớn hơn 0')
+    .toFloat(),
+  body('danh_sach_ma_ve')
+    .optional()
+    .isArray({ min: 1, max: 20 })
+    .withMessage('Danh sách vé hoàn tiền không hợp lệ')
+    .custom((values: unknown) => {
+      if (
+        !Array.isArray(values) ||
+        values.some((value) => !/^[0-9]{1,20}$/.test(String(value).trim()))
+      ) {
+        throw new Error('Danh sách vé hoàn tiền không hợp lệ');
+      }
+
+      return true;
+    }),
+];
+
 export const bookingCodeValidators: ValidationChain[] = [
   param('code')
     .isString()

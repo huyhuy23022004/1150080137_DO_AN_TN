@@ -1,5 +1,7 @@
 import type { ApiEnvelope } from '@/types/api';
+import { filenameFromDisposition, type DownloadedFile } from '@/lib/download';
 import type {
+  FinanceReport,
   RevenueBranchReport,
   RevenueRouteReport,
   RevenueTimeFilters,
@@ -32,5 +34,33 @@ export const statisticsApi = {
       ApiEnvelope<{ bao_cao_doanh_thu_theo_chi_nhanh: RevenueBranchReport }>
     >('/statistics/revenue/by-branch', { params: filters });
     return response.data.data.bao_cao_doanh_thu_theo_chi_nhanh;
+  },
+
+  async getFinance(filters: RevenueTimeFilters): Promise<FinanceReport> {
+    const response = await http.get<ApiEnvelope<{ bao_cao_tai_chinh: FinanceReport }>>(
+      '/statistics/finance',
+      { params: filters },
+    );
+    return response.data.data.bao_cao_tai_chinh;
+  },
+
+  async exportExcel(filters: RevenueTimeFilters): Promise<DownloadedFile> {
+    const response = await http.get<Blob>('/reports/export-excel', {
+      params: {
+        groupBy: filters.group_by,
+        from: filters.tu_ngay,
+        to: filters.den_ngay,
+        ...(filters.ma_chi_nhanh ? { ma_chi_nhanh: filters.ma_chi_nhanh } : {}),
+      },
+      responseType: 'blob',
+    });
+
+    return {
+      blob: response.data,
+      filename: filenameFromDisposition(
+        response.headers['content-disposition'],
+        'Bao_cao_thong_ke_Mikey.xlsx',
+      ),
+    };
   },
 };

@@ -92,6 +92,7 @@ vi.mock('../hooks', () => ({
     refetch: vi.fn(),
   }),
   useCancelBooking: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useRefundBooking: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useConfirmCashBooking: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 

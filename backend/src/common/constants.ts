@@ -15,6 +15,38 @@ export function isRoleName(value: string): value is RoleName {
   return (ALL_ROLES as readonly string[]).includes(value);
 }
 
+export const HUB_PROVINCE = 'TP. Hồ Chí Minh';
+
+export const SUPPORTED_PROVINCES = [
+  HUB_PROVINCE,
+  'Lâm Đồng',
+  'Cần Thơ',
+  'Bà Rịa - Vũng Tàu',
+  'Khánh Hòa',
+  'Bình Thuận',
+  'Ninh Thuận',
+  'Đắk Lắk',
+  'Gia Lai',
+  'An Giang',
+  'Kiên Giang',
+  'Cà Mau',
+  'Bến Tre',
+  'Tiền Giang',
+  'Đồng Tháp',
+  'Vĩnh Long',
+  'Sóc Trăng',
+  'Bạc Liêu',
+  'Tây Ninh',
+  'Bình Phước',
+  'Đồng Nai',
+] as const;
+
+export type SupportedProvince = (typeof SUPPORTED_PROVINCES)[number];
+
+export function isSupportedProvince(value: string): value is SupportedProvince {
+  return (SUPPORTED_PROVINCES as readonly string[]).includes(value);
+}
+
 export const ACCOUNT_STATUS = {
   HOAT_DONG: 'HOAT_DONG',
   KHOA: 'KHOA',

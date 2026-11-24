@@ -46,4 +46,15 @@ export const bookingsApi = {
     );
     return response.data.data.don_dat_ve;
   },
+
+  async refund(
+    bookingId: string,
+    input: { ly_do: string; so_tien_hoan?: number; danh_sach_ma_ve?: string[] },
+  ): Promise<BookingOrder> {
+    const response = await apiClient.post<ApiEnvelope<{ don_dat_ve: BookingOrder }>>(
+      `/bookings/${bookingId}/refund`,
+      input,
+    );
+    return response.data.data.don_dat_ve;
+  },
 };

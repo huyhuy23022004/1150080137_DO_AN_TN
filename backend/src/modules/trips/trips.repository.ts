@@ -6,6 +6,7 @@ import type { RouteStopRecord, StopType } from '../routes/routes.types';
 import type { SeatRecord, SeatType } from '../vehicle-types/vehicle-types.types';
 import type {
   CreateTripInput,
+  TripCancellationResult,
   TripDriverInfo,
   TripListFilters,
   TripRecord,
@@ -27,14 +28,17 @@ interface TripRow extends RowDataPacket {
   ma_loai_xe: number;
   ten_loai_xe: string;
   tong_so_ghe: number;
-  ma_tai_xe: string | number;
-  ten_tai_xe: string;
-  so_dien_thoai_tai_xe: string;
+  ma_tai_xe: string | number | null;
+  ten_tai_xe: string | null;
+  so_dien_thoai_tai_xe: string | null;
   ma_chi_nhanh_tai_xe: number | null;
   thoi_gian_xuat_ben: string;
   thoi_gian_den_du_kien: string;
   gia_ve_co_ban: string;
   trang_thai: string;
+  ly_do_huy: string | null;
+  thoi_gian_huy: string | null;
+  doanh_thu: string;
   so_ghe_da_dat: string | number;
   so_ghe_dang_giu: string | number;
 }
@@ -93,6 +97,12 @@ interface TripIdRow extends RowDataPacket {
   ma_chuyen: number;
 }
 
+interface CancelTicketRow extends RowDataPacket {
+  ky_hieu_ghe: string;
+  ma_don_ve: string | number;
+  trang_thai_don: string;
+}
+
 const TRIP_SELECT = `
   SELECT
     c.\`ma_chuyen\`,
@@ -113,6 +123,16 @@ const TRIP_SELECT = `
     c.\`thoi_gian_den_du_kien\`,
     c.\`gia_ve_co_ban\`,
     c.\`trang_thai\`,
+    c.\`ly_do_huy\`,
+    c.\`thoi_gian_huy\`,
+    (
+      SELECT COALESCE(SUM(ct2.\`gia_ve\`), 0)
+      FROM \`chi_tiet_ve\` ct2
+      INNER JOIN \`don_dat_ve\` d2 ON d2.\`ma_don_ve\` = ct2.\`ma_don_ve\`
+      WHERE ct2.\`ma_chuyen\` = c.\`ma_chuyen\`
+        AND ct2.\`trang_thai_ve\` IN ('HIEU_LUC', 'DA_HOAN_TIEN')
+        AND d2.\`trang_thai_don\` IN ('DA_THANH_TOAN', 'DA_HUY')
+    ) AS \`doanh_thu\`,
     (
       SELECT COUNT(*)
       FROM \`chi_tiet_ve\` ct
@@ -131,7 +151,7 @@ const TRIP_SELECT = `
   INNER JOIN \`tuyen_duong\` t ON t.\`ma_tuyen\` = c.\`ma_tuyen\`
   INNER JOIN \`xe\` x ON x.\`ma_xe\` = c.\`ma_xe\`
   INNER JOIN \`loai_xe\` lx ON lx.\`ma_loai_xe\` = x.\`ma_loai_xe\`
-  INNER JOIN \`nguoi_dung\` u ON u.\`ma_nguoi_dung\` = c.\`ma_tai_xe\`
+       LEFT JOIN \`nguoi_dung\` u ON u.\`ma_nguoi_dung\` = c.\`ma_tai_xe\`
 `;
 
 function mapTrip(row: TripRow): TripRecord {
@@ -150,14 +170,17 @@ function mapTrip(row: TripRow): TripRecord {
     ma_loai_xe: Number(row.ma_loai_xe),
     ten_loai_xe: String(row.ten_loai_xe),
     tong_so_ghe: totalSeats,
-    ma_tai_xe: String(row.ma_tai_xe),
-    ten_tai_xe: String(row.ten_tai_xe),
-    so_dien_thoai_tai_xe: String(row.so_dien_thoai_tai_xe),
+    ma_tai_xe: String(row.ma_tai_xe ?? ''),
+    ten_tai_xe: String(row.ten_tai_xe ?? ''),
+    so_dien_thoai_tai_xe: String(row.so_dien_thoai_tai_xe ?? ''),
     ma_chi_nhanh_tai_xe: row.ma_chi_nhanh_tai_xe === null ? null : Number(row.ma_chi_nhanh_tai_xe),
     thoi_gian_xuat_ben: toIsoUtc(row.thoi_gian_xuat_ben) ?? String(row.thoi_gian_xuat_ben),
     thoi_gian_den_du_kien: toIsoUtc(row.thoi_gian_den_du_kien) ?? String(row.thoi_gian_den_du_kien),
     gia_ve_co_ban: String(row.gia_ve_co_ban),
     trang_thai: String(row.trang_thai) as TripStatus,
+    ly_do_huy: row.ly_do_huy,
+    thoi_gian_huy: toIsoUtc(row.thoi_gian_huy),
+    doanh_thu: String(row.doanh_thu ?? '0'),
     so_ghe_da_dat: bookedSeats,
     so_ghe_dang_giu: heldSeats,
     so_ghe_trong: Math.max(totalSeats - bookedSeats - heldSeats, 0),
@@ -264,6 +287,28 @@ export class TripRepository implements TripRepositoryPort {
 
   public async list(filters: TripListFilters): Promise<{ items: TripRecord[]; total: number }> {
     return this.listWithFilters(filters, false);
+  }
+
+  public async listForExport(filters: TripListFilters): Promise<TripRecord[]> {
+    const { whereSql, params } = buildWhere(filters, false);
+    const [rows] = await pool.execute<TripRow[]>(
+      `${TRIP_SELECT} ${whereSql}
+       ORDER BY c.\`thoi_gian_xuat_ben\` ASC, c.\`ma_chuyen\` ASC`,
+      params,
+    );
+    return rows.map(mapTrip);
+  }
+
+  public async findExpiredSapChayTrips(cutoffUtc: string, limit: number): Promise<TripRecord[]> {
+    const [rows] = await pool.execute<TripRow[]>(
+      `${TRIP_SELECT}
+       WHERE c.\`trang_thai\` = 'SAP_CHAY'
+         AND c.\`thoi_gian_xuat_ben\` < ?
+       ORDER BY c.\`thoi_gian_xuat_ben\` ASC
+       LIMIT ?`,
+      [cutoffUtc, Math.max(Math.trunc(limit), 1)],
+    );
+    return rows.map(mapTrip);
   }
 
   public async findById(id: number, executor: DbExecutor = pool): Promise<TripRecord | null> {
@@ -430,6 +475,76 @@ export class TripRepository implements TripRepositoryPort {
     ]);
   }
 
+  public async cancelTrip(
+    id: number,
+    reason: string,
+    actorId: string | null,
+    executor: DbExecutor,
+  ): Promise<TripCancellationResult> {
+    const [ticketRows] = await executor.execute<CancelTicketRow[]>(
+      `SELECT ct.\`ky_hieu_ghe\`, ct.\`ma_don_ve\`, d.\`trang_thai_don\`
+       FROM \`chi_tiet_ve\` ct
+       INNER JOIN \`don_dat_ve\` d ON d.\`ma_don_ve\` = ct.\`ma_don_ve\`
+       WHERE ct.\`ma_chuyen\` = ?
+         AND ct.\`trang_thai_ve\` = 'HIEU_LUC'
+         AND d.\`trang_thai_don\` IN ('CHO_THANH_TOAN', 'DA_THANH_TOAN')
+       FOR UPDATE`,
+      [id],
+    );
+
+    await executor.execute(
+      `UPDATE \`chi_tiet_ve\` ct
+       INNER JOIN \`don_dat_ve\` d ON d.\`ma_don_ve\` = ct.\`ma_don_ve\`
+       SET ct.\`trang_thai_ve\` = CASE
+             WHEN d.\`trang_thai_don\` = 'DA_THANH_TOAN' THEN 'DA_HOAN_TIEN'
+             ELSE 'DA_HUY'
+           END
+       WHERE ct.\`ma_chuyen\` = ?
+         AND ct.\`trang_thai_ve\` = 'HIEU_LUC'
+         AND d.\`trang_thai_don\` IN ('CHO_THANH_TOAN', 'DA_THANH_TOAN')`,
+      [id],
+    );
+
+    await executor.execute(
+      `UPDATE \`don_dat_ve\` d
+       INNER JOIN \`chi_tiet_ve\` ct ON ct.\`ma_don_ve\` = d.\`ma_don_ve\`
+       SET d.\`trang_thai_don\` = 'DA_HUY',
+           d.\`so_tien_hoan\` = d.\`tong_tien\`,
+           d.\`ly_do_hoan\` = ?,
+           d.\`thoi_gian_hoan\` = UTC_TIMESTAMP(),
+           d.\`nguoi_hoan\` = ?
+       WHERE ct.\`ma_chuyen\` = ?
+         AND d.\`trang_thai_don\` = 'DA_THANH_TOAN'`,
+      [reason, actorId, id],
+    );
+
+    await executor.execute(
+      `UPDATE \`don_dat_ve\` d
+       INNER JOIN \`chi_tiet_ve\` ct ON ct.\`ma_don_ve\` = d.\`ma_don_ve\`
+       SET d.\`trang_thai_don\` = 'DA_HUY'
+       WHERE ct.\`ma_chuyen\` = ?
+         AND d.\`trang_thai_don\` = 'CHO_THANH_TOAN'`,
+      [id],
+    );
+
+    await executor.execute(
+      `UPDATE \`chuyen_xe\`
+       SET \`trang_thai\` = 'HUY',
+           \`ly_do_huy\` = ?,
+           \`thoi_gian_huy\` = UTC_TIMESTAMP()
+       WHERE \`ma_chuyen\` = ?`,
+      [reason, id],
+    );
+
+    return {
+      ma_chuyen: id,
+      danh_sach_ghe: [...new Set(ticketRows.map((row) => String(row.ky_hieu_ghe)))],
+      so_ve_da_thanh_toan: ticketRows.filter(
+        (row) => String(row.trang_thai_don) === 'DA_THANH_TOAN',
+      ).length,
+    };
+  }
+
   public async delete(id: number): Promise<boolean> {
     const [result] = await pool.execute<ResultSetHeader>(
       'DELETE FROM `chuyen_xe` WHERE `ma_chuyen` = ?',
@@ -491,7 +606,7 @@ export class TripRepository implements TripRepositoryPort {
       `SELECT COUNT(*) AS total
        FROM \`chuyen_xe\` c
        INNER JOIN \`tuyen_duong\` t ON t.\`ma_tuyen\` = c.\`ma_tuyen\`
-       INNER JOIN \`nguoi_dung\` u ON u.\`ma_nguoi_dung\` = c.\`ma_tai_xe\`
+  LEFT JOIN \`nguoi_dung\` u ON u.\`ma_nguoi_dung\` = c.\`ma_tai_xe\`
        ${whereSql}`,
       params,
     );

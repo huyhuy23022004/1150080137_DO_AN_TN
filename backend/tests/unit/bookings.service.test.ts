@@ -68,6 +68,7 @@ function createHarness(options: HarnessOptions = {}) {
   const seatRows: BookingSeatInfo[] = [
     { ma_ghe: 1, ky_hieu_ghe: 'A1', loai_cho: 'THUONG' },
     { ma_ghe: 2, ky_hieu_ghe: 'A2', loai_cho: 'THUONG' },
+    { ma_ghe: 3, ky_hieu_ghe: 'A3', loai_cho: 'VIP' },
   ];
 
   function buildOrder(id: string): BookingRecord | null {
@@ -89,6 +90,10 @@ function createHarness(options: HarnessOptions = {}) {
       ma_diem_don: Number(input.ma_diem_don),
       ma_diem_tra: Number(input.ma_diem_tra),
       tong_tien: String(input.tong_tien),
+      so_tien_hoan: String(input.so_tien_hoan ?? '0.00'),
+      ly_do_hoan: (input.ly_do_hoan as string | null) ?? null,
+      thoi_gian_hoan: (input.thoi_gian_hoan as string | null) ?? null,
+      nguoi_hoan: (input.nguoi_hoan as string | null) ?? null,
       trang_thai_don: String(input.trang_thai_don),
       thoi_gian_tao: NOW.toISOString(),
       chi_tiet_ve: tickets.get(id) ?? [],
@@ -174,6 +179,29 @@ function createHarness(options: HarnessOptions = {}) {
         list.map((ticket) => ({ ...ticket, trang_thai_ve: 'DA_HUY' })),
       );
     }),
+    refundTickets: vi.fn(async (input) => {
+      const order = orderInputs.get(input.ma_don_ve);
+      if (order) {
+        order.so_tien_hoan = (Number(order.so_tien_hoan ?? 0) + Number(input.so_tien_hoan)).toFixed(
+          2,
+        );
+        order.ly_do_hoan = input.ly_do;
+        order.nguoi_hoan = input.nguoi_hoan;
+        order.thoi_gian_hoan = NOW.toISOString();
+        if (input.huy_don) {
+          order.trang_thai_don = 'DA_HUY';
+        }
+      }
+
+      const list = tickets.get(input.ma_don_ve) ?? [];
+      const target = new Set(input.danh_sach_ma_ve);
+      tickets.set(
+        input.ma_don_ve,
+        list.map((ticket) =>
+          target.has(ticket.ma_ve) ? { ...ticket, trang_thai_ve: 'DA_HUY' } : ticket,
+        ),
+      );
+    }),
     confirmCashPayment: vi.fn(async (id: string) => {
       const input = orderInputs.get(id);
       if (input) {
@@ -213,7 +241,7 @@ function createHarness(options: HarnessOptions = {}) {
     repository,
     seatLocks,
     orderCodeGenerator: {
-      next: vi.fn(async () => `FUTA261021${String(nextOrderId).padStart(6, '0')}`),
+      next: vi.fn(async () => `MIKEY261021${String(nextOrderId).padStart(6, '0')}`),
     },
     idempotencyStore,
     customerProfiles: {
@@ -251,7 +279,7 @@ describe('BookingService', () => {
     expect(result.thoi_gian_het_han).toBeNull();
     expect(result.tong_tien).toBe('640000.00');
     expect(result.chi_tiet_ve).toHaveLength(2);
-    expect(result.chi_tiet_ve.every((ticket) => ticket.ma_qr_kiem_tra.startsWith('FUTA1.'))).toBe(
+    expect(result.chi_tiet_ve.every((ticket) => ticket.ma_qr_kiem_tra.startsWith('MIKEY1.'))).toBe(
       true,
     );
     expect(result.thanh_toan[0]?.phuong_thuc).toBe('TIEN_MAT');
@@ -269,6 +297,19 @@ describe('BookingService', () => {
     expect(bookedEvents).toEqual([result.ma_don_ve]);
 
     unsubscribe();
+  });
+
+  it('tính giá ghế VIP và lưu đúng đơn giá từng vé', async () => {
+    const harness = createHarness();
+
+    const result = await harness.service.create(
+      { ...BASE_INPUT, danh_sach_ghe: ['A1', 'A3'] },
+      CUSTOMER_ACTOR,
+    );
+
+    expect(result.tong_tien).toBe('704000.00');
+    expect(result.chi_tiet_ve.map((ticket) => ticket.gia_ve)).toEqual(['320000.00', '384000.00']);
+    expect(result.thanh_toan[0]?.so_tien).toBe('704000.00');
   });
 
   it('tạo đơn khách hàng chờ thanh toán kèm hạn giữ đơn', async () => {
@@ -380,6 +421,32 @@ describe('BookingService', () => {
     unsubscribe();
   });
 
+  it('hủy vé đã thanh toán, hoàn tiền và giải phóng ghế', async () => {
+    const harness = createHarness();
+    const order = await harness.service.create(BASE_INPUT, STAFF_ACTOR);
+    const released: Array<{ ma_chuyen: number; danh_sach_ghe: string[]; reason: string }> = [];
+    const unsubscribe = onSeatReleased((event) =>
+      released.push({
+        ma_chuyen: event.ma_chuyen,
+        danh_sach_ghe: event.danh_sach_ghe,
+        reason: event.reason,
+      }),
+    );
+
+    const refunded = await harness.service.refund(
+      order.ma_don_ve,
+      { ly_do: 'Khách yêu cầu hủy vé trước giờ khởi hành' },
+      STAFF_ACTOR,
+    );
+
+    expect(refunded.trang_thai_don).toBe('DA_HUY');
+    expect(refunded.so_tien_hoan).toBe('640000.00');
+    expect(refunded.chi_tiet_ve.every((ticket) => ticket.trang_thai_ve === 'DA_HUY')).toBe(true);
+    expect(released).toEqual([{ ma_chuyen: 10, danh_sach_ghe: ['A1', 'A2'], reason: 'REFUND' }]);
+
+    unsubscribe();
+  });
+
   it('nhân viên xác nhận thanh toán tiền mặt cho đơn đang chờ', async () => {
     const harness = createHarness();
     const order = await harness.service.create(BASE_INPUT, CUSTOMER_ACTOR);
@@ -432,5 +499,27 @@ describe('BookingService', () => {
     ]);
     expect(quote.so_ghe_trong).toBe(0);
     expect(quote.tong_tien).toBe('640000.00');
+  });
+
+  it('báo giá đúng đơn giá ghế thường và ghế VIP', async () => {
+    const harness = createHarness();
+
+    const quote = await harness.service.quote(10, ['A1', 'A3']);
+
+    expect(quote.danh_sach_ghe).toEqual([
+      {
+        ky_hieu_ghe: 'A1',
+        loai_cho: 'THUONG',
+        gia_ve: '320000.00',
+        trang_thai: 'TRONG',
+      },
+      {
+        ky_hieu_ghe: 'A3',
+        loai_cho: 'VIP',
+        gia_ve: '384000.00',
+        trang_thai: 'TRONG',
+      },
+    ]);
+    expect(quote.tong_tien).toBe('704000.00');
   });
 });

@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { getAccessToken, refreshAccessToken } from '../../api/client';
+import { bookingsApi } from '../../api/endpoints/bookings';
 import { tripsApi } from '../../api/endpoints/trips';
 import { getErrorMessage } from '../../api/errors';
 import { Button } from '../../components/Button';
@@ -34,10 +35,16 @@ import {
   type TripSocket,
 } from '../../services/socket';
 import { colors, radius, spacing } from '../../theme/colors';
+import type { BookingQuote } from '../../types/booking';
 import type { SeatAvailability, SeatMap, TripDetail, TripSeat } from '../../types/trip';
 import { formatCountdown, formatCurrency } from '../../utils/format';
 import { createOwnerRef } from '../../utils/owner-ref';
 import { groupSeatsByFloor } from '../../utils/seat-layout';
+import {
+  calculateSeatPrice,
+  calculateTicketPrices,
+  seatTypeLabel,
+} from '../../utils/ticket-pricing';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'SeatSelection'>;
 
@@ -87,6 +94,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
   const { tripId } = route.params;
   const [trip, setTrip] = useState<TripDetail | null>(null);
   const [seatMap, setSeatMap] = useState<SeatMap | null>(null);
+  const [quote, setQuote] = useState<BookingQuote | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [socketError, setSocketError] = useState<string | null>(null);
@@ -110,7 +118,39 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
     () => (seatMap?.ghe ?? []).filter((seat) => selectedCodes.includes(seat.ky_hieu_ghe)),
     [seatMap, selectedCodes],
   );
-  const totalPrice = selectedSeats.reduce((total) => total + Number(trip?.gia_ve_co_ban ?? 0), 0);
+  const quoteMatchesSelection = useMemo(
+    () =>
+      quote !== null &&
+      quote.danh_sach_ghe.length === selectedCodes.length &&
+      quote.danh_sach_ghe.every((seat) => selectedCodes.includes(seat.ky_hieu_ghe)),
+    [quote, selectedCodes],
+  );
+  const quotePriceByCode = useMemo(
+    () =>
+      new Map(
+        (quoteMatchesSelection ? (quote?.danh_sach_ghe ?? []) : []).map((seat) => [
+          seat.ky_hieu_ghe,
+          seat.gia_ve,
+        ]),
+      ),
+    [quote, quoteMatchesSelection],
+  );
+  const ticketPrices = useMemo(
+    () => calculateTicketPrices(trip?.gia_ve_co_ban ?? 0),
+    [trip?.gia_ve_co_ban],
+  );
+  const totalPrice = quoteMatchesSelection
+    ? Number(quote?.tong_tien ?? 0)
+    : selectedSeats.reduce(
+        (total, seat) => total + calculateSeatPrice(trip?.gia_ve_co_ban ?? 0, seat.loai_cho),
+        0,
+      );
+  const priceForSeat = (seat: TripSeat): number => {
+    const quotedPrice = quotePriceByCode.get(seat.ky_hieu_ghe);
+    return quotedPrice !== undefined
+      ? Number(quotedPrice)
+      : calculateSeatPrice(trip?.gia_ve_co_ban ?? 0, seat.loai_cho);
+  };
   const secondsLeft =
     holdExpiresAt && now !== null
       ? Math.max(0, Math.floor((new Date(holdExpiresAt).getTime() - now) / 1000))
@@ -120,6 +160,10 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
     const next = mutator(selectedRef.current);
     selectedRef.current = next;
     setSelectedCodes(next);
+
+    if (next.length === 0) {
+      setQuote(null);
+    }
   }, []);
 
   const applySeatStatus = useCallback((codes: string[], status: SeatAvailability) => {
@@ -212,6 +256,31 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
       active = false;
     };
   }, [reloadKey, tripId]);
+
+  useEffect(() => {
+    if (selectedCodes.length === 0) {
+      return undefined;
+    }
+
+    let active = true;
+
+    bookingsApi
+      .quote(tripId, selectedCodes)
+      .then((quotation) => {
+        if (active) {
+          setQuote(quotation);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setQuote(null);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedCodes, tripId]);
 
   useEffect(() => {
     const token = getAccessToken();
@@ -502,8 +571,9 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
               </Text>
             </View>
             <View style={styles.priceBox}>
-              <Text style={styles.priceLabel}>Giá mỗi ghế</Text>
-              <Text style={styles.price}>{formatCurrency(trip.gia_ve_co_ban)}</Text>
+              <Text style={styles.priceLabel}>Giá ghế</Text>
+              <Text style={styles.price}>Thường: {formatCurrency(ticketPrices.thuong)}</Text>
+              <Text style={styles.vipPrice}>VIP: {formatCurrency(ticketPrices.vip)}</Text>
             </View>
           </View>
 
@@ -636,6 +706,18 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
               ? `${selectedCodes.length} ghế · ${selectedCodes.join(', ')}`
               : 'Chưa chọn ghế'}
           </Text>
+          {selectedSeats.length > 0 ? (
+            <Text style={styles.footerSeatPrices}>
+              {selectedSeats
+                .map(
+                  (seat) =>
+                    `${seat.ky_hieu_ghe} ${seatTypeLabel(seat.loai_cho)} ${formatCurrency(
+                      priceForSeat(seat),
+                    )}`,
+                )
+                .join(' · ')}
+            </Text>
+          ) : null}
           {selectedCodes.length > 0 ? (
             <Text style={styles.footerTotal}>{formatCurrency(totalPrice)}</Text>
           ) : (
@@ -719,9 +801,14 @@ const styles = StyleSheet.create({
     color: colors.muted,
   },
   price: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.brand,
+  },
+  vipPrice: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.accent,
   },
   connectionRow: {
     flexDirection: 'row',
@@ -912,6 +999,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: colors.text,
+  },
+  footerSeatPrices: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.muted,
   },
   footerTotal: {
     fontSize: 20,

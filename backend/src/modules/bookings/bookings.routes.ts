@@ -9,6 +9,7 @@ import {
   createBookingValidators,
   listBookingValidators,
   quoteBookingValidators,
+  refundBookingValidators,
 } from './bookings.validator';
 import type { BookingService } from './bookings.service';
 import type { PaymentService } from '../payments/payments.service';
@@ -47,6 +48,12 @@ export function createBookingRouter(
   );
   router.get('/:id', authenticate, ...validate(bookingIdValidators), controller.getById);
   router.post('/:id/cancel', authenticate, ...validate(bookingIdValidators), controller.cancel);
+  router.post(
+    '/:id/refund',
+    authenticate,
+    ...validate([...bookingIdValidators, ...refundBookingValidators]),
+    controller.refund,
+  );
   router.post(
     '/:id/confirm-cash',
     authenticate,

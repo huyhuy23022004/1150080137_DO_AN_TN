@@ -74,6 +74,15 @@ export function useChangeTripStatus() {
   });
 }
 
+export function useCancelTrip() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: number; reason: string }) => tripsApi.cancel(id, reason),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.trips.all }),
+  });
+}
+
 export function useDeleteTrip() {
   const queryClient = useQueryClient();
 

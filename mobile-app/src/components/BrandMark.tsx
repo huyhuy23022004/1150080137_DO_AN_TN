@@ -10,7 +10,7 @@ interface BrandMarkProps {
 }
 
 export function BrandMark({
-  title = 'FUTA Bus',
+  title = 'Mikey Bus',
   subtitle = 'Đặt vé nhanh, chuyến đi trọn vẹn',
   compact = false,
   light = false,

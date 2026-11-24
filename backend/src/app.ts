@@ -9,6 +9,7 @@ import {
   bookingService,
   branchService,
   paymentService,
+  payrollService,
   routeService,
   statisticsService,
   ticketService,
@@ -31,6 +32,7 @@ import type { TokenService } from './modules/auth/token.service';
 import type { BookingService } from './modules/bookings/bookings.service';
 import type { BranchService } from './modules/branches/branches.service';
 import type { PaymentService } from './modules/payments/payments.service';
+import type { PayrollService } from './modules/payroll/payroll.service';
 import type { RouteService } from './modules/routes/routes.service';
 import type { StatisticsService } from './modules/statistics/statistics.service';
 import type { TicketService } from './modules/tickets/tickets.service';
@@ -52,6 +54,7 @@ export interface AppDependencies {
   paymentService: PaymentService;
   ticketService: TicketService;
   statisticsService: StatisticsService;
+  payrollService: PayrollService;
 }
 
 export function createApp(overrides: Partial<AppDependencies> = {}): Express {
@@ -69,6 +72,7 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
     paymentService: overrides.paymentService ?? paymentService,
     ticketService: overrides.ticketService ?? ticketService,
     statisticsService: overrides.statisticsService ?? statisticsService,
+    payrollService: overrides.payrollService ?? payrollService,
   };
 
   app.disable('x-powered-by');

@@ -20,6 +20,6 @@ export const statisticsQueryValidators: ValidationChain[] = [
     .toInt(),
   query('group_by')
     .optional()
-    .isIn(['day', 'month'])
-    .withMessage('group_by chỉ nhận day hoặc month'),
+    .isIn(['day', 'month', 'year'])
+    .withMessage('group_by chỉ nhận day, month hoặc year'),
 ];

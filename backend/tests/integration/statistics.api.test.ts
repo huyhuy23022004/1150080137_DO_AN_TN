@@ -36,7 +36,15 @@ const REPORT = {
     end_utc: '2026-10-21 17:00:00',
   },
   group_by: 'day',
-  summary: { tong_doanh_thu: '1280000.00', so_don: 2, so_ve: 4, so_ve_da_soat: 3 },
+  summary: {
+    tong_doanh_thu: '1280000.00',
+    doanh_thu_gop: '1400000.00',
+    tien_hoan: '120000.00',
+    doanh_thu_thuan: '1280000.00',
+    so_don: 2,
+    so_ve: 4,
+    so_ve_da_soat: 3,
+  },
   items: [],
 };
 
@@ -59,6 +67,7 @@ describe('Statistics API', () => {
     getRevenue: ReturnType<typeof vi.fn>;
     getRevenueByRoute: ReturnType<typeof vi.fn>;
     getRevenueByBranch: ReturnType<typeof vi.fn>;
+    getFinance: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -68,6 +77,7 @@ describe('Statistics API', () => {
       getRevenue: vi.fn(async () => REPORT),
       getRevenueByRoute: vi.fn(async () => REPORT),
       getRevenueByBranch: vi.fn(async () => REPORT),
+      getFinance: vi.fn(async () => REPORT),
     };
     app = buildApp(context, service as unknown as StatisticsService);
   });
@@ -99,12 +109,25 @@ describe('Statistics API', () => {
     expect(branch.body.data).toHaveProperty('bao_cao_doanh_thu_theo_chi_nhanh');
   });
 
+  it('returns the finance report', async () => {
+    const response = await request(app)
+      .get('/api/v1/statistics/finance?group_by=year&tu_ngay=2026-01-01&den_ngay=2026-12-31')
+      .set('Authorization', bearer(context, ADMIN));
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toHaveProperty('bao_cao_tai_chinh');
+    expect(service.getFinance).toHaveBeenCalledWith(
+      expect.objectContaining({ ten_vai_tro: 'QUAN_TRI_VIEN' }),
+      expect.objectContaining({ group_by: 'year' }),
+    );
+  });
+
   it('rejects customers and invalid group_by values', async () => {
     const forbidden = await request(app)
       .get('/api/v1/statistics/revenue')
       .set('Authorization', bearer(context, CUSTOMER));
     const invalid = await request(app)
-      .get('/api/v1/statistics/revenue?group_by=year')
+      .get('/api/v1/statistics/revenue?group_by=week')
       .set('Authorization', bearer(context, ADMIN));
 
     expect(forbidden.status).toBe(403);

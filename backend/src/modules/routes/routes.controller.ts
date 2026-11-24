@@ -1,11 +1,13 @@
 import type { RequestHandler } from 'express';
 import { asyncHandler } from '../../common/async-handler';
+import { HUB_PROVINCE, SUPPORTED_PROVINCES } from '../../common/constants';
 import { HTTP_STATUS } from '../../common/http-status';
 import { sendSuccess } from '../../common/response';
 import type { RouteService } from './routes.service';
 import type { RouteStopInput } from './routes.types';
 
 export interface RouteController {
+  provinces: RequestHandler;
   list: RequestHandler;
   getById: RequestHandler;
   create: RequestHandler;
@@ -19,6 +21,13 @@ function parseId(value: unknown): number {
 
 export function createRouteController(service: RouteService): RouteController {
   return {
+    provinces: asyncHandler(async (_req, res) => {
+      sendSuccess(res, {
+        hub: HUB_PROVINCE,
+        provinces: [...SUPPORTED_PROVINCES],
+      });
+    }),
+
     list: asyncHandler(async (req, res) => {
       const result = await service.list({
         q: typeof req.query.q === 'string' ? req.query.q : undefined,

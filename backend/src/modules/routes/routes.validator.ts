@@ -1,5 +1,24 @@
-import { body, param, query, type ValidationChain } from 'express-validator';
+import { body, param, query, type CustomValidator, type ValidationChain } from 'express-validator';
+import { HUB_PROVINCE, isSupportedProvince } from '../../common/constants';
 import { STOP_TYPE_VALUES } from './routes.types';
+
+const validateProvincePair: CustomValidator = (_value, { req }) => {
+  const body = req.body as { tinh_di?: unknown; tinh_den?: unknown };
+  const tinhDi = typeof body.tinh_di === 'string' ? body.tinh_di.trim() : '';
+  const tinhDen = typeof body.tinh_den === 'string' ? body.tinh_den.trim() : '';
+
+  if (tinhDi && tinhDen) {
+    if (tinhDi === tinhDen) {
+      throw new Error('Tỉnh đi và tỉnh đến không được trùng nhau');
+    }
+
+    if (tinhDi !== HUB_PROVINCE && tinhDen !== HUB_PROVINCE) {
+      throw new Error(`Tuyến đường phải có điểm đi hoặc điểm đến là ${HUB_PROVINCE}`);
+    }
+  }
+
+  return true;
+};
 
 function validateStops(value: unknown, required: boolean): boolean {
   if (value === undefined) {
@@ -46,12 +65,27 @@ const routeBodyValidators: ValidationChain[] = [
     .withMessage('Tên tuyến phải có từ 2 đến 150 ký tự'),
   body('tinh_di')
     .trim()
+    .notEmpty()
+    .withMessage('Vui lòng chọn tỉnh/thành phố đi')
     .isLength({ min: 2, max: 100 })
-    .withMessage('Tỉnh đi phải có từ 2 đến 100 ký tự'),
+    .withMessage('Tỉnh đi phải có từ 2 đến 100 ký tự')
+    .custom((value: unknown) =>
+      typeof value === 'string' && isSupportedProvince(value)
+        ? true
+        : Promise.reject(new Error('Tỉnh/thành phố đi không thuộc phạm vi khai thác')),
+    ),
   body('tinh_den')
     .trim()
+    .notEmpty()
+    .withMessage('Vui lòng chọn tỉnh/thành phố đến')
     .isLength({ min: 2, max: 100 })
-    .withMessage('Tỉnh đến phải có từ 2 đến 100 ký tự'),
+    .withMessage('Tỉnh đến phải có từ 2 đến 100 ký tự')
+    .custom((value: unknown) =>
+      typeof value === 'string' && isSupportedProvince(value)
+        ? true
+        : Promise.reject(new Error('Tỉnh/thành phố đến không thuộc phạm vi khai thác')),
+    ),
+  body().custom(validateProvincePair),
   body('khoang_cach_km')
     .isFloat({ gt: 0, lt: 10_000 })
     .withMessage('Khoảng cách phải lớn hơn 0 và nhỏ hơn 10000 km'),

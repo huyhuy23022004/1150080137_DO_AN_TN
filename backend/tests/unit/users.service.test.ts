@@ -187,6 +187,10 @@ describe('UserService', () => {
   });
 
   it.each([
+    { roleId: 1, role: 'QUAN_TRI_VIEN' },
+    { roleId: 2, role: 'QUAN_LY_CHI_NHANH' },
+    { roleId: 3, role: 'NHAN_VIEN_PHONG_VE' },
+    { roleId: 4, role: 'DIEU_HANH' },
     { roleId: 5, role: 'TAI_XE' },
     { roleId: 6, role: 'KHACH_HANG' },
   ])('cho phép lọc danh sách theo vai trò $role', async ({ roleId }) => {

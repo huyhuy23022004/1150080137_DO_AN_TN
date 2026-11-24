@@ -5,7 +5,7 @@ function makeTicket(overrides: Partial<Ticket>): Ticket {
   return {
     ma_ve: 'VE001',
     ma_don_ve: 'DON001',
-    ma_dinh_danh_don: 'FUTA001',
+    ma_dinh_danh_don: 'MIKEY001',
     ma_chuyen: 1,
     ma_ghe: 1,
     ky_hieu_ghe: 'A01',
@@ -51,7 +51,7 @@ describe('groupTicketsByOrder', () => {
       makeTicket({
         ma_ve: 'VE003',
         ma_don_ve: 'DON002',
-        ma_dinh_danh_don: 'FUTA002',
+        ma_dinh_danh_don: 'MIKEY002',
         ma_ghe: 5,
         ky_hieu_ghe: 'B01',
         gia_ve: '100000',

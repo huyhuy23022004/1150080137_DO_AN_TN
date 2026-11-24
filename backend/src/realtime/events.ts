@@ -12,7 +12,7 @@ export interface SeatReleasedRealtimeEvent {
   ma_chuyen: number;
   danh_sach_ghe: string[];
   owner_ref?: string;
-  reason: 'RELEASED' | 'EXPIRED' | 'BOOKING_EXPIRED' | 'CANCELLED';
+  reason: 'RELEASED' | 'EXPIRED' | 'BOOKING_EXPIRED' | 'CANCELLED' | 'REFUND';
 }
 
 export interface SeatBookedRealtimeEvent {

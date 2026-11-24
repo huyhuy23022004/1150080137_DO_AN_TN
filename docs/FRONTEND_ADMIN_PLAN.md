@@ -1,10 +1,10 @@
-# Kế hoạch và trạng thái Web Admin FUTA Bus
+# Kế hoạch và trạng thái Web Admin Mikey Bus
 
 Tài liệu này mô tả phạm vi, kiến trúc, phân quyền, hướng dẫn vận hành và trạng thái triển khai của `frontend-admin/`. Hướng dẫn cài đặt chi tiết nằm tại [`frontend-admin/README.md`](../frontend-admin/README.md).
 
 ## 1. Mục tiêu
 
-Xây dựng ứng dụng quản trị độc lập tại `frontend-admin/`, kết nối backend FUTA Bus, phục vụ bốn nhóm người dùng:
+Xây dựng ứng dụng quản trị độc lập tại `frontend-admin/`, kết nối backend Mikey Bus, phục vụ bốn nhóm người dùng:
 
 - `QUAN_TRI_VIEN`: toàn hệ thống.
 - `DIEU_HANH`: nghiệp vụ và báo cáo toàn hệ thống; không xác nhận thanh toán tiền mặt.
@@ -15,19 +15,20 @@ Xây dựng ứng dụng quản trị độc lập tại `frontend-admin/`, kế
 
 ## 2. Phạm vi chức năng
 
-| Nhóm | Chức năng | Trạng thái |
-| --- | --- | --- |
-| Dashboard | KPI doanh thu, vé, chuyến, tỷ lệ lấp đầy, doanh thu theo ngày, tuyến bán chạy | Hoàn thành |
-| Chi nhánh | CRUD, trạng thái hoạt động | Hoàn thành |
-| Tài khoản | CRUD, vai trò, gán chi nhánh, khóa/mở, đổi mật khẩu | Hoàn thành |
-| Loại xe | CRUD, cấu hình số tầng, thiết kế sơ đồ ghế thường/VIP | Hoàn thành |
-| Đội xe | CRUD, biển số, loại xe, trạng thái | Hoàn thành |
-| Tuyến đường | CRUD, điểm đi/đến, điểm dừng, thứ tự, khoảng cách, thời gian | Hoàn thành |
-| Chuyến xe | CRUD, tuyến, xe, tài xế, giờ chạy, giá vé, trạng thái | Hoàn thành |
-| Phòng vé | Chọn tuyến/chuyến, sơ đồ ghế realtime, giữ ghế, báo giá, tạo đơn, tiền mặt/VNPAY | Hoàn thành |
-| Đơn vé | Danh sách, lọc, tìm kiếm, chi tiết, hủy, xác nhận tiền mặt | Hoàn thành |
-| Hồ sơ | Thông tin cá nhân, đổi mật khẩu | Hoàn thành |
-| Hardening | Lazy route, tách chunk, test bổ sung, tài liệu vận hành | Hoàn thành |
+| Nhóm            | Chức năng                                                                                                                                 | Trạng thái |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Dashboard       | KPI doanh thu gộp/hoàn/thuần, vé, chuyến, tỷ lệ lấp đầy, biểu đồ ngày/tháng/năm, doanh thu tuyến/chi nhánh, báo cáo tài chính, xuất Excel | Hoàn thành |
+| Chi nhánh       | CRUD, trạng thái hoạt động                                                                                                                | Hoàn thành |
+| Tài khoản       | CRUD đủ 6 vai trò, gán chi nhánh, khóa/mở, đổi mật khẩu                                                                                   | Hoàn thành |
+| Loại xe         | CRUD, cấu hình số tầng, thiết kế sơ đồ ghế thường/VIP, preset 34/22/36, thêm/xóa/để trống ghế                                             | Hoàn thành |
+| Đội xe          | CRUD, biển số, loại xe, trạng thái                                                                                                        | Hoàn thành |
+| Tuyến đường     | CRUD, dropdown tỉnh khai thác, TP.HCM ↔ tỉnh, điểm dừng, thứ tự, khoảng cách, thời gian                                                   | Hoàn thành |
+| Chuyến xe       | CRUD, tuyến, xe, tài xế, giờ chạy, giá vé, trạng thái; lọc thời gian, hủy kèm lý do, xuất Excel                                           | Hoàn thành |
+| Phòng vé        | Chọn tuyến/chuyến, sơ đồ ghế realtime, giữ ghế, báo giá, tạo đơn, tiền mặt/VNPAY                                                          | Hoàn thành |
+| Đơn vé          | Danh sách, lọc, tìm kiếm, chi tiết, hủy, xác nhận tiền mặt, hoàn tiền, xem/copy/in QR                                                     | Hoàn thành |
+| Nhân sự & lương | Ca làm việc, điểm danh, cấu hình lương, tính lương, điều chỉnh, chi trả/khóa, xuất Excel                                                  | Hoàn thành |
+| Hồ sơ           | Thông tin cá nhân, đổi mật khẩu                                                                                                           | Hoàn thành |
+| Hardening       | Lazy route, tách chunk, test bổ sung, tài liệu vận hành                                                                                   | Hoàn thành |
 
 ## 3. Công nghệ
 
@@ -63,7 +64,7 @@ Tạo `frontend-admin/.env.local`:
 VITE_API_BASE_URL=http://localhost:3000/api/v1
 VITE_SOCKET_URL=http://localhost:3000
 VITE_SOCKET_PATH=/socket.io
-VITE_APP_NAME=FUTA Bus Admin
+VITE_APP_NAME=Mikey Bus Admin
 ```
 
 ```powershell
@@ -80,12 +81,12 @@ SEED_DEMO_DATA=true
 
 ## 5. Biến môi trường frontend
 
-| Biến | Bắt buộc | Mặc định | Mô tả |
-| --- | --- | --- | --- |
-| `VITE_API_BASE_URL` | Không | `http://localhost:3000/api/v1` | Base URL REST API |
-| `VITE_SOCKET_URL` | Không | `http://localhost:3000` | Origin Socket.IO |
-| `VITE_SOCKET_PATH` | Không | `/socket.io` | Path Socket.IO |
-| `VITE_APP_NAME` | Không | `FUTA Bus Admin` | Tên ứng dụng |
+| Biến                | Bắt buộc | Mặc định                       | Mô tả             |
+| ------------------- | -------- | ------------------------------ | ----------------- |
+| `VITE_API_BASE_URL` | Không    | `http://localhost:3000/api/v1` | Base URL REST API |
+| `VITE_SOCKET_URL`   | Không    | `http://localhost:3000`        | Origin Socket.IO  |
+| `VITE_SOCKET_PATH`  | Không    | `/socket.io`                   | Path Socket.IO    |
+| `VITE_APP_NAME`     | Không    | `Mikey Bus Admin`              | Tên ứng dụng      |
 
 Không commit `.env.local` hoặc secret. Access token chỉ nằm trong bộ nhớ; refresh token nằm trong cookie HttpOnly.
 
@@ -93,17 +94,22 @@ Không commit `.env.local` hoặc secret. Access token chỉ nằm trong bộ nh
 
 Seed backend tạo tài khoản quản trị từ `ADMIN_PHONE` / `ADMIN_PASSWORD`; khi `SEED_DEMO_DATA=true`, seed tạo thêm tài khoản demo dùng chung mật khẩu `ADMIN_PASSWORD`.
 
-| Số điện thoại | Vai trò | Chi nhánh | Mật khẩu mặc định |
-| --- | --- | --- | --- |
-| `0900000000` | `QUAN_TRI_VIEN` | Toàn hệ thống | `Admin@123456` |
-| `0901000003` | `QUAN_LY_CHI_NHANH` | `PV_MIEN_TAY` | `Admin@123456` |
-| `0901000001` | `TAI_XE` | `PV_MIEN_TAY` | `Admin@123456` |
-| `0901000002` | `TAI_XE` | `PV_DA_LAT` | `Admin@123456` |
+| Số điện thoại | Vai trò              | Chi nhánh          | Mật khẩu mặc định |
+| ------------- | -------------------- | ------------------ | ----------------- |
+| `0900000000`  | `QUAN_TRI_VIEN`      | Toàn hệ thống      | `Admin@123456`    |
+| `0901000008`  | `QUAN_TRI_VIEN`      | —                  | `Admin@123456`    |
+| `0901000003`  | `QUAN_LY_CHI_NHANH`  | `PV_MIEN_TAY`      | `Admin@123456`    |
+| `0901000004`  | `NHAN_VIEN_PHONG_VE` | `PV_MIEN_TAY`      | `Admin@123456`    |
+| `0901000005`  | `NHAN_VIEN_PHONG_VE` | `PV_LE_HONG_PHONG` | `Admin@123456`    |
+| `0901000006`  | `DIEU_HANH`          | `PV_MIEN_TAY`      | `Admin@123456`    |
+| `0901000001`  | `TAI_XE`             | `PV_MIEN_TAY`      | `Admin@123456`    |
+| `0901000002`  | `TAI_XE`             | `PV_DA_LAT`        | `Admin@123456`    |
+| `0901000007`  | `KHACH_HANG`         | —                  | `Admin@123456`    |
 
 Lưu ý:
 
 - Tài xế và khách hàng không vào được Web Admin.
-- Seed mặc định không có `DIEU_HANH` và `NHAN_VIEN_PHONG_VE`; tạo bằng tài khoản quản trị.
+- Seed demo tạo đủ 6 vai trò; tài khoản `TAI_XE` và `KHACH_HANG` dùng cho app mobile.
 - Đổi mật khẩu demo trước khi triển khai thật.
 
 ## 7. Kiến trúc
@@ -135,7 +141,8 @@ frontend-admin/
       routes/
       trips/
       counter/            # Phòng vé, sơ đồ ghế realtime
-      orders/             # Tra cứu và xử lý đơn vé
+      orders/             # Tra cứu, hoàn tiền, QR vé
+      payroll/            # Ca làm việc, cấu hình và bảng lương
     lib/
       format.ts           # Tiền, ngày giờ GMT+7, số, khoảng cách
       roles.ts            # RBAC helper
@@ -168,18 +175,19 @@ Quy ước:
 
 Ma trận quyền:
 
-| Route | ADMIN | QLCN | DIEU_HANH | NVPV |
-| --- | --- | --- | --- | --- |
-| `/dashboard` | Có | Có | Có | Không |
-| `/branches` | Có | Không | Không | Không |
-| `/users` | Có | Có | Có | Không |
-| `/vehicle-types` | Có | Có | Có | Không |
-| `/vehicles` | Có | Có | Có | Không |
-| `/routes` | Có | Có | Có | Không |
-| `/trips` | Có | Có | Có | Không |
-| `/counter` | Có | Có | Không | Có |
-| `/orders` | Có | Có | Có | Có |
-| `/profile` | Có | Có | Có | Có |
+| Route            | ADMIN | QLCN  | DIEU_HANH | NVPV  |
+| ---------------- | ----- | ----- | --------- | ----- |
+| `/dashboard`     | Có    | Có    | Có        | Không |
+| `/branches`      | Có    | Không | Không     | Không |
+| `/users`         | Có    | Có    | Có        | Không |
+| `/vehicle-types` | Có    | Có    | Có        | Không |
+| `/vehicles`      | Có    | Có    | Có        | Không |
+| `/routes`        | Có    | Có    | Có        | Không |
+| `/trips`         | Có    | Có    | Có        | Không |
+| `/counter`       | Có    | Có    | Không     | Có    |
+| `/payroll`       | Có    | Có    | Có        | Không |
+| `/orders`        | Có    | Có    | Có        | Có    |
+| `/profile`       | Có    | Có    | Có        | Có    |
 
 Phân quyền dữ liệu:
 
@@ -197,6 +205,8 @@ Phân quyền dữ liệu:
 - Thời gian backend là UTC; UI hiển thị `Asia/Ho_Chi_Minh` (GMT+7).
 - Phân trang mặc định 20, tối đa 100.
 - Ngày lọc gửi dạng `YYYY-MM-DD`; backend chuyển sang khoảng UTC theo ngày Việt Nam.
+- Tỉnh đi/đến của tuyến chọn từ dropdown lấy qua `GET /routes/provinces`; tuyến phải có một đầu là `TP. Hồ Chí Minh`.
+- Tuyến đã phát sinh chuyến/đơn vẫn sửa được thông tin chung và trạng thái nếu không thay đổi điểm dừng.
 
 ## 10. API chính
 
@@ -217,6 +227,7 @@ Phân quyền dữ liệu:
 - `/vehicle-types`
 - `/vehicles`
 - `/routes`
+- `/routes/provinces`: danh sách tỉnh khai thác dùng cho dropdown
 - `/routes/:id/stops`
 - `/trips`
 - `/admin/trips`
@@ -229,8 +240,19 @@ Phân quyền dữ liệu:
 - `POST /bookings/quote`: báo giá ghế.
 - `POST /bookings`: tạo đơn; hỗ trợ `Idempotency-Key`.
 - `POST /bookings/:id/cancel`: hủy đơn chờ thanh toán.
+- `POST /bookings/:id/refund`: hoàn tiền toàn bộ/một phần, hủy vé và giải phóng ghế.
 - `POST /bookings/:id/confirm-cash`: xác nhận tiền mặt, chỉ ADMIN/QLCN/NVPV.
-- `GET /statistics/*`: dashboard.
+- `GET /statistics/revenue?group_by=day|month|year`: doanh thu gộp/hoàn/thuần; `by-route`, `by-branch`.
+- `GET /statistics/finance`: chi phí vận hành, lợi nhuận trước/sau thuế.
+- `GET /reports/export-excel`: xuất báo cáo doanh thu/tài chính.
+- `GET /trips/export-excel`: xuất danh sách chuyến theo bộ lọc.
+- `POST /trips/:id/cancel`: hủy chuyến thủ công kèm lý do.
+- `GET /tickets/:id/qr`: lấy ảnh QR vé cho nội bộ.
+- `GET /payroll/shifts`, `POST /payroll/shifts`, `PATCH /payroll/shifts/:id/attendance`.
+- `GET /payroll/configs`, `POST /payroll/configs`.
+- `GET /payroll/salaries`, `POST /payroll/salaries/generate`.
+- `PATCH /payroll/salaries/:id/adjustment`, `PATCH /payroll/salaries/:id/pay`.
+- `GET /payroll/export-excel`.
 
 ## 11. Realtime phòng vé
 
@@ -257,7 +279,7 @@ Phân quyền dữ liệu:
 ### Phase 2 - Layout và Dashboard: Hoàn thành
 
 - Admin layout, menu theo vai trò, header, breadcrumb.
-- Dashboard KPI, biểu đồ doanh thu, tuyến bán chạy.
+- Dashboard KPI, biểu đồ doanh thu ngày/tháng/năm, tuyến/chi nhánh bán chạy, báo cáo tài chính và xuất Excel.
 
 ### Phase 3 - Danh mục: Hoàn thành
 
@@ -281,6 +303,7 @@ Phân quyền dữ liệu:
 
 - Danh sách, bộ lọc, tra cứu theo mã/số điện thoại.
 - Chi tiết, hủy, xác nhận tiền mặt.
+- Hoàn tiền toàn bộ/một phần, xem/copy/in QR vé.
 
 ### Phase 7 - Hardening và Polish: Hoàn thành
 
@@ -289,6 +312,18 @@ Phân quyền dữ liệu:
 - Không còn cảnh báo chunk > 500 kB.
 - Bổ sung component test cho `OrdersPage`, `CounterPage`, `SeatDesigner`, `SeatMapPreview`.
 - Hoàn thiện README và tài liệu kế hoạch.
+
+### Phase 8 - Hoàn tiền, hủy chuyến, báo cáo: Hoàn thành
+
+- Hủy vé/hoàn tiền trên `/orders`, hiển thị số tiền/lý do/thời gian hoàn.
+- `/trips` lọc Tất cả/Ngày/Tháng/Năm/Khoảng ngày, hủy chuyến kèm lý do, tooltip lý do, xuất Excel.
+- Dashboard doanh thu gộp/hoàn/thuần, số khách hợp lệ, báo cáo tài chính và xuất Excel.
+
+### Phase 9 - Ca làm việc và bảng lương: Hoàn thành
+
+- `/payroll` gồm tab ca làm việc, cấu hình lương, bảng lương tháng.
+- Tính lương, điều chỉnh phụ cấp/khấu trừ, chi trả và khóa bảng lương `DA_CHI`.
+- Xuất Excel bảng lương.
 
 ## 13. Kiểm thử và chất lượng
 
@@ -305,9 +340,14 @@ Phạm vi test hiện tại:
 - Định dạng tiền, ngày giờ, số.
 - Phân quyền và helper RBAC.
 - Chuyển đổi dữ liệu biểu đồ dashboard.
-- `OrdersPage`: danh sách, mở chi tiết, nút thu tiền mặt.
+- `OrdersPage`: danh sách, mở chi tiết, nút thu tiền mặt, hoàn tiền, QR vé.
 - `CounterPage`: trạng thái realtime, chọn chuyến, giữ/nhả ghế.
-- `SeatDesigner` và `SeatMapPreview`: đổi VIP, chuyển tầng, hiển thị hai tầng.
+- `TripsPage`: bộ lọc thời gian, hủy chuyến, xuất Excel.
+- `DashboardPage`: chuyển đổi dữ liệu biểu đồ, báo cáo tài chính, xuất Excel.
+- `PayrollPage`: ca làm việc, cấu hình lương, tính lương, điều chỉnh, chi trả/khóa, xuất Excel.
+- `SeatDesigner` và `SeatMapPreview`: preset, thêm/xóa/để trống ghế, đổi VIP, chuyển tầng.
+
+Hiện trạng: **42 test / 12 file**; typecheck, lint, Prettier, test và build đều pass.
 
 Tiêu chí hoàn thành:
 

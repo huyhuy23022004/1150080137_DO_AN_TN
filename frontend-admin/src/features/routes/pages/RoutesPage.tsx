@@ -35,7 +35,13 @@ import { useAuthStore } from '@/features/auth/auth.store';
 import { canManageRoutes } from '@/lib/roles';
 import { formatDistance, formatDuration, formatNumber } from '@/lib/format';
 import type { Route, RouteInput, RouteStatusFilter, StopType } from '@/types/route';
-import { useCreateRoute, useDeleteRoute, useRoutes, useUpdateRoute } from '../hooks';
+import {
+  useCreateRoute,
+  useDeleteRoute,
+  useRouteProvinces,
+  useRoutes,
+  useUpdateRoute,
+} from '../hooks';
 
 interface PaginationState {
   page: number;
@@ -95,11 +101,20 @@ export function RoutesPage() {
   );
 
   const routesQuery = useRoutes(filters);
+  const provincesQuery = useRouteProvinces();
   const createMutation = useCreateRoute();
   const updateMutation = useUpdateRoute();
   const deleteMutation = useDeleteRoute();
   const canWrite = user ? canManageRoutes(user.ten_vai_tro) : false;
   const submitting = createMutation.isPending || updateMutation.isPending;
+  const provinceOptions = useMemo(
+    () =>
+      (provincesQuery.data?.provinces ?? []).map((province) => ({
+        value: province,
+        label: province,
+      })),
+    [provincesQuery.data?.provinces],
+  );
 
   if (!user) {
     return null;
@@ -388,19 +403,69 @@ export function RoutesPage() {
             <Form.Item
               name="tinh_di"
               label="Tỉnh/Thành phố đi"
-              rules={[{ required: true, message: 'Vui lòng nhập tỉnh đi' }]}
+              dependencies={['tinh_den']}
+              rules={[
+                { required: true, message: 'Vui lòng chọn tỉnh đi' },
+                ({ getFieldValue }) => ({
+                  validator: async (_rule, value: string) => {
+                    const other = getFieldValue('tinh_den') as string | undefined;
+                    const hub = provincesQuery.data?.hub;
+
+                    if (value && other && value === other) {
+                      throw new Error('Tỉnh đi và tỉnh đến không được trùng nhau');
+                    }
+
+                    if (hub && value && other && value !== hub && other !== hub) {
+                      throw new Error(`Tuyến phải có điểm đi hoặc điểm đến là ${hub}`);
+                    }
+                  },
+                }),
+              ]}
             >
-              <Input placeholder="TP. Hồ Chí Minh" maxLength={100} />
+              <Select
+                showSearch
+                optionFilterProp="label"
+                placeholder="Chọn tỉnh/thành phố đi"
+                options={provinceOptions}
+                loading={provincesQuery.isLoading}
+              />
             </Form.Item>
 
             <Form.Item
               name="tinh_den"
               label="Tỉnh/Thành phố đến"
-              rules={[{ required: true, message: 'Vui lòng nhập tỉnh đến' }]}
+              dependencies={['tinh_di']}
+              rules={[
+                { required: true, message: 'Vui lòng chọn tỉnh đến' },
+                ({ getFieldValue }) => ({
+                  validator: async (_rule, value: string) => {
+                    const other = getFieldValue('tinh_di') as string | undefined;
+                    const hub = provincesQuery.data?.hub;
+
+                    if (value && other && value === other) {
+                      throw new Error('Tỉnh đi và tỉnh đến không được trùng nhau');
+                    }
+
+                    if (hub && value && other && value !== hub && other !== hub) {
+                      throw new Error(`Tuyến phải có điểm đi hoặc điểm đến là ${hub}`);
+                    }
+                  },
+                }),
+              ]}
             >
-              <Input placeholder="Lâm Đồng" maxLength={100} />
+              <Select
+                showSearch
+                optionFilterProp="label"
+                placeholder="Chọn tỉnh/thành phố đến"
+                options={provinceOptions}
+                loading={provincesQuery.isLoading}
+              />
             </Form.Item>
           </div>
+
+          <Typography.Paragraph type="secondary" style={{ marginTop: -4 }}>
+            Phạm vi khai thác: Tuyến phải có điểm đi hoặc điểm đến là TP. Hồ Chí Minh.
+          </Typography.Paragraph>
 
           <div className="form-grid">
             <Form.Item

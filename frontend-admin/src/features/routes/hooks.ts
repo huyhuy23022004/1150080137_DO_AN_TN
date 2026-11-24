@@ -19,6 +19,14 @@ export function useRouteOptions() {
   });
 }
 
+export function useRouteProvinces() {
+  return useQuery({
+    queryKey: queryKeys.routes.provinces,
+    queryFn: () => routesApi.listProvinces(),
+    staleTime: 60 * 60_000,
+  });
+}
+
 export function useCreateRoute() {
   const queryClient = useQueryClient();
 

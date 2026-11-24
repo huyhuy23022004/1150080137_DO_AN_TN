@@ -31,6 +31,19 @@ export function useCancelBooking() {
   });
 }
 
+export function useRefundBooking() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: { ly_do: string; so_tien_hoan?: number } }) =>
+      bookingsApi.refund(id, input),
+    onSuccess: (booking) => {
+      queryClient.setQueryData(queryKeys.bookings.detail(booking.ma_don_ve), booking);
+      return queryClient.invalidateQueries({ queryKey: queryKeys.bookings.all });
+    },
+  });
+}
+
 export function useConfirmCashBooking() {
   const queryClient = useQueryClient();
 

@@ -11,12 +11,14 @@ import {
   Text,
   View,
 } from 'react-native';
+import { routesApi } from '../../api/endpoints/routes';
+import { AccountQuickActions } from '../../components/AccountQuickActions';
 import { BrandMark } from '../../components/BrandMark';
 import { Button } from '../../components/Button';
 import { InlineNotice } from '../../components/InlineNotice';
+import { ProvincePicker } from '../../components/ProvincePicker';
 import { Screen } from '../../components/Screen';
 import { EmptyView, ErrorView, LoadingView } from '../../components/StatusView';
-import { TextField } from '../../components/TextField';
 import { useAppResume } from '../../hooks/useAppResume';
 import type { AppStackParamList } from '../../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
@@ -66,7 +68,7 @@ function TripCard({ trip, onPress }: { trip: Trip; onPress: () => void }) {
 
         <View style={styles.priceColumn}>
           <Text style={styles.price}>{formatCurrency(trip.gia_ve_co_ban)}</Text>
-          <Text style={styles.priceLabel}>mỗi vé</Text>
+          <Text style={styles.priceLabel}>giá từ</Text>
         </View>
       </View>
 
@@ -96,8 +98,39 @@ export function SearchScreen() {
   const dates = nextDays(7);
   const [from, setFrom] = useState(trips.lastQuery.tinh_di);
   const [to, setTo] = useState(trips.lastQuery.tinh_den);
+  const [provinces, setProvinces] = useState<string[]>([]);
+  const [provincesLoading, setProvincesLoading] = useState(true);
   const [departureDate, setDepartureDate] = useState(trips.lastQuery.ngay || toVietnamDateString());
   const didAutoSearch = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+
+    void routesApi
+      .getProvinces()
+      .then((data) => {
+        if (!active) {
+          return;
+        }
+
+        setProvinces(data.provinces);
+        setFrom((current) => current || data.hub);
+      })
+      .catch(() => {
+        if (active) {
+          setProvinces([]);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setProvincesLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const runSearch = (date = departureDate) => {
     Keyboard.dismiss();
@@ -143,7 +176,12 @@ export function SearchScreen() {
       onRefresh={() => runSearch()}
     >
       <View style={styles.hero}>
-        <BrandMark subtitle="Xe khách liên tỉnh, đặt vé dễ dàng" light />
+        <View style={styles.heroTop}>
+          <View style={styles.heroBrand}>
+            <BrandMark subtitle="Xe khách liên tỉnh, đặt vé dễ dàng" light />
+          </View>
+          <AccountQuickActions light />
+        </View>
         <Text style={styles.heroTitle}>Đi đâu hôm nay?</Text>
         <Text style={styles.heroSubtitle}>
           Chọn điểm đi, điểm đến và ngày khởi hành để xem chuyến phù hợp.
@@ -153,23 +191,27 @@ export function SearchScreen() {
       <View style={styles.searchCard}>
         <View style={styles.locationRow}>
           <View style={styles.locationFields}>
-            <TextField
+            <ProvincePicker
               label="Điểm đi"
-              placeholder="Ví dụ: TP. Hồ Chí Minh"
+              placeholder="Chọn tỉnh/thành phố đi"
               value={from}
-              onChangeText={setFrom}
-              returnKeyType="next"
+              provinces={provinces}
+              loading={provincesLoading}
+              onChange={setFrom}
               testID="search-from"
             />
-            <TextField
+            <ProvincePicker
               label="Điểm đến"
-              placeholder="Ví dụ: Đà Nẵng"
+              placeholder="Chọn tỉnh/thành phố đến"
               value={to}
-              onChangeText={setTo}
-              returnKeyType="search"
-              onSubmitEditing={() => runSearch()}
+              provinces={provinces}
+              loading={provincesLoading}
+              onChange={setTo}
               testID="search-to"
             />
+            <Text style={styles.provinceHint}>
+              Chọn từ danh sách tỉnh Mikey Bus khai thác để tránh sai chính tả.
+            </Text>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -288,6 +330,15 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
     gap: spacing.md,
   },
+  heroTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.md,
+  },
+  heroBrand: {
+    flex: 1,
+    minWidth: 0,
+  },
   heroTitle: {
     color: colors.white,
     fontSize: 28,
@@ -337,6 +388,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: colors.text,
+  },
+  provinceHint: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.muted,
   },
   dateList: {
     gap: spacing.sm,

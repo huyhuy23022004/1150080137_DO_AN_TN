@@ -11,6 +11,13 @@ export function useRevenueTimeReport(filters: RevenueTimeFilters) {
   });
 }
 
+export function useFinanceReport(filters: RevenueTimeFilters) {
+  return useQuery({
+    queryKey: queryKeys.statistics.finance(filters),
+    queryFn: () => statisticsApi.getFinance(filters),
+  });
+}
+
 export function useRevenueByRoute(filters: RevenueFilters) {
   return useQuery({
     queryKey: queryKeys.statistics.byRoute(filters),

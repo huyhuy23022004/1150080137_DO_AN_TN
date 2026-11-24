@@ -11,10 +11,26 @@ export const tripPassengersValidators: ValidationChain[] = [
 
 export const checkinValidators: ValidationChain[] = [
   body('ma_qr')
+    .optional()
     .isString()
     .trim()
     .isLength({ min: 10, max: 1_000 })
     .withMessage('Mã QR không hợp lệ'),
+  body('token')
+    .optional()
+    .isString()
+    .trim()
+    .isLength({ min: 10, max: 1_000 })
+    .withMessage('Mã QR không hợp lệ'),
+  body('ma_ve').optional().isInt({ min: 1 }).withMessage('Mã vé không hợp lệ'),
+  body().custom((_value, { req }) => {
+    const bodyValue = req.body as { ma_qr?: unknown; token?: unknown; ma_ve?: unknown };
+    if (!bodyValue.ma_qr && !bodyValue.token && !bodyValue.ma_ve) {
+      throw new Error('Cần cung cấp ma_qr hoặc ma_ve');
+    }
+
+    return true;
+  }),
 ];
 
 export const listMyTicketsValidators: ValidationChain[] = [

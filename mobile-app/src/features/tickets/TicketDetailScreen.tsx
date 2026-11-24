@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useEffect, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, StyleSheet, Text, View } from 'react-native';
+import { bookingsApi } from '../../api/endpoints/bookings';
 import { ticketsApi } from '../../api/endpoints/tickets';
 import { getErrorMessage } from '../../api/errors';
+import { Button } from '../../components/Button';
 import { InlineNotice } from '../../components/InlineNotice';
 import { Screen } from '../../components/Screen';
 import { ErrorView, LoadingView } from '../../components/StatusView';
@@ -36,7 +38,7 @@ function InfoRow({
   );
 }
 
-export function TicketDetailScreen({ route }: Props) {
+export function TicketDetailScreen({ route, navigation }: Props) {
   const { ticketId } = route.params;
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [qr, setQr] = useState<TicketQr | null>(null);
@@ -44,6 +46,7 @@ export function TicketDetailScreen({ route }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [refunding, setRefunding] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -102,6 +105,46 @@ export function TicketDetailScreen({ route }: Props) {
   }
 
   const checkedIn = ticket.trang_thai_soat_ve === 'DA_LEN_XE';
+  const canRefund =
+    ticket.trang_thai_don === 'DA_THANH_TOAN' &&
+    ticket.trang_thai_ve === 'HIEU_LUC' &&
+    ticket.trang_thai_chuyen === 'SAP_CHAY' &&
+    !checkedIn;
+
+  const confirmRefund = () => {
+    Alert.alert(
+      'Hủy vé & Hoàn tiền',
+      `Hủy vé ${ticket.ky_hieu_ghe} và hoàn ${formatCurrency(ticket.gia_ve)}? Ghế sẽ được giải phóng cho khách khác.`,
+      [
+        { text: 'Giữ vé', style: 'cancel' },
+        {
+          text: 'Xác nhận hoàn tiền',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setRefunding(true);
+              try {
+                await bookingsApi.refund(ticket.ma_don_ve, {
+                  ly_do: 'Khách hàng hủy vé và yêu cầu hoàn tiền',
+                  so_tien_hoan: Number(ticket.gia_ve),
+                  danh_sach_ma_ve: [ticket.ma_ve],
+                });
+                Alert.alert(
+                  'Đã hủy vé & hoàn tiền',
+                  `Vé ${ticket.ky_hieu_ghe} đã được hủy. Tiền hoàn ${formatCurrency(ticket.gia_ve)} sẽ được xử lý theo phương thức thanh toán ban đầu.`,
+                  [{ text: 'OK', onPress: () => navigation.goBack() }],
+                );
+              } catch (refundError) {
+                Alert.alert('Không thể hoàn tiền', getErrorMessage(refundError));
+              } finally {
+                setRefunding(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
 
   return (
     <Screen scroll contentContainerStyle={styles.content}>
@@ -185,6 +228,15 @@ export function TicketDetailScreen({ route }: Props) {
         <InfoRow icon="receipt-outline" label="Mã đơn" value={ticket.ma_dinh_danh_don} />
         <InfoRow icon="cash-outline" label="Giá vé" value={formatCurrency(ticket.gia_ve)} />
       </View>
+
+      {canRefund ? (
+        <Button
+          title="Hủy vé & Hoàn tiền"
+          variant="outline"
+          loading={refunding}
+          onPress={confirmRefund}
+        />
+      ) : null}
 
       <Text style={styles.footerNote}>
         Vé điện tử chỉ có giá trị cho chuyến đi và ghế đã ghi. Vui lòng có mặt trước giờ khởi hành

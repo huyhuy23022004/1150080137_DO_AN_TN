@@ -8,6 +8,8 @@ import {
   Drawer,
   Empty,
   Input,
+  InputNumber,
+  Modal,
   Select,
   Space,
   Table,
@@ -25,7 +27,14 @@ import { useAuthStore } from '@/features/auth/auth.store';
 import { canConfirmCash } from '@/lib/roles';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import type { BookingListItem, OrderStatus, PaymentMethod } from '@/types/booking';
-import { useBookingDetail, useBookings, useCancelBooking, useConfirmCashBooking } from '../hooks';
+import {
+  useBookingDetail,
+  useBookings,
+  useCancelBooking,
+  useConfirmCashBooking,
+  useRefundBooking,
+} from '../hooks';
+import { TicketQrList } from '../TicketQrList';
 
 interface PaginationState {
   page: number;
@@ -51,6 +60,9 @@ export function OrdersPage() {
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 20 });
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [refundReason, setRefundReason] = useState('');
+  const [refundAmount, setRefundAmount] = useState(0);
 
   const filters = useMemo(
     () => ({
@@ -72,6 +84,7 @@ export function OrdersPage() {
   const detailQuery = useBookingDetail(detailId);
   const cancelMutation = useCancelBooking();
   const cashMutation = useConfirmCashBooking();
+  const refundMutation = useRefundBooking();
   const canCash = user ? canConfirmCash(user.ten_vai_tro) : false;
   const detail = detailQuery.data;
 
@@ -125,6 +138,47 @@ export function OrdersPage() {
       message.success('Đã xác nhận thanh toán tiền mặt');
     } catch (error) {
       message.error(error instanceof Error ? error.message : 'Xác nhận thanh toán thất bại');
+    }
+  }
+
+  function openRefundModal(): void {
+    if (!detail) {
+      return;
+    }
+
+    const activeTotal = detail.chi_tiet_ve
+      .filter((ticket) => ticket.trang_thai_ve === 'HIEU_LUC')
+      .reduce((sum, ticket) => sum + Number(ticket.gia_ve), 0);
+    setRefundReason('');
+    setRefundAmount(Number.isFinite(activeTotal) && activeTotal > 0 ? activeTotal : 0);
+    setRefundOpen(true);
+  }
+
+  async function handleRefund(): Promise<void> {
+    if (!detail) {
+      return;
+    }
+
+    const reason = refundReason.trim();
+    if (reason.length < 5) {
+      message.warning('Vui lòng nhập lý do hoàn tiền ít nhất 5 ký tự');
+      return;
+    }
+
+    if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
+      message.warning('Số tiền hoàn phải lớn hơn 0');
+      return;
+    }
+
+    try {
+      await refundMutation.mutateAsync({
+        id: detail.ma_don_ve,
+        input: { ly_do: reason, so_tien_hoan: refundAmount },
+      });
+      message.success('Đã hủy vé và ghi nhận hoàn tiền');
+      setRefundOpen(false);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Hoàn tiền thất bại');
     }
   }
 
@@ -229,6 +283,9 @@ export function OrdersPage() {
     detail.thanh_toan.some(
       (payment) => payment.phuong_thuc === 'TIEN_MAT' && payment.trang_thai === 'CHO_XU_LY',
     );
+  const canRefund =
+    detail?.trang_thai_don === 'DA_THANH_TOAN' &&
+    detail.chi_tiet_ve.some((ticket) => ticket.trang_thai_ve === 'HIEU_LUC');
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -327,7 +384,12 @@ export function OrdersPage() {
         onClose={() => setDetailId(null)}
         extra={
           detail ? (
-            <Space>
+            <Space wrap>
+              {canRefund ? (
+                <Button danger onClick={openRefundModal}>
+                  Hủy & Hoàn tiền
+                </Button>
+              ) : null}
               {canCashConfirm ? (
                 <Button
                   type="primary"
@@ -391,6 +453,16 @@ export function OrdersPage() {
                   ),
                 },
                 {
+                  key: 'refund',
+                  label: 'Đã hoàn',
+                  children: formatCurrency(detail.so_tien_hoan),
+                },
+                {
+                  key: 'refundReason',
+                  label: 'Lý do hoàn',
+                  children: detail.ly_do_hoan ?? '—',
+                },
+                {
                   key: 'created',
                   label: 'Thời gian tạo',
                   children: formatDateTime(detail.thoi_gian_tao),
@@ -405,16 +477,26 @@ export function OrdersPage() {
 
             <div>
               <Typography.Title level={5}>Ghế đã đặt</Typography.Title>
-              <Space size={[6, 6]} wrap>
-                {detail.chi_tiet_ve.map((ticket) => (
-                  <Tag
-                    key={ticket.ma_ve}
-                    color={ticket.trang_thai_ve === 'HIEU_LUC' ? 'blue' : 'red'}
-                  >
-                    {ticket.ky_hieu_ghe} · {formatCurrency(ticket.gia_ve)}
-                  </Tag>
-                ))}
-              </Space>
+              {detail.trang_thai_don === 'DA_THANH_TOAN' ? (
+                <TicketQrList
+                  tickets={detail.chi_tiet_ve}
+                  orderCode={detail.ma_dinh_danh_don}
+                  customerName={detail.ho_ten_khach}
+                  customerPhone={detail.so_dien_thoai_khach}
+                  tripLabel={`Chuyến #${detail.ma_chuyen} · Đón #${detail.ma_diem_don} · Trả #${detail.ma_diem_tra}`}
+                />
+              ) : (
+                <Space size={[6, 6]} wrap>
+                  {detail.chi_tiet_ve.map((ticket) => (
+                    <Tag
+                      key={ticket.ma_ve}
+                      color={ticket.trang_thai_ve === 'HIEU_LUC' ? 'blue' : 'red'}
+                    >
+                      {ticket.ky_hieu_ghe} · {formatCurrency(ticket.gia_ve)}
+                    </Tag>
+                  ))}
+                </Space>
+              )}
             </div>
 
             <div>
@@ -443,6 +525,52 @@ export function OrdersPage() {
           </Space>
         ) : null}
       </Drawer>
+
+      <Modal
+        title="Hủy vé & Hoàn tiền"
+        open={refundOpen}
+        okText="Xác nhận hoàn tiền"
+        cancelText="Hủy"
+        okButtonProps={{ danger: true }}
+        confirmLoading={refundMutation.isPending}
+        onOk={() => void handleRefund()}
+        onCancel={() => setRefundOpen(false)}
+      >
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+          <Typography.Text type="secondary">
+            Vé sẽ được hủy, ghế được giải phóng và ghi nhận hoàn tiền cho đơn{' '}
+            {detail?.ma_dinh_danh_don}.
+          </Typography.Text>
+          <div>
+            <Typography.Text strong>Lý do hoàn tiền</Typography.Text>
+            <Input.TextArea
+              rows={3}
+              maxLength={500}
+              showCount
+              value={refundReason}
+              placeholder="Ví dụ: Khách yêu cầu hủy vé trước giờ khởi hành"
+              onChange={(event) => setRefundReason(event.target.value)}
+            />
+          </div>
+          <div>
+            <Typography.Text strong>Số tiền hoàn</Typography.Text>
+            <InputNumber
+              min={1}
+              max={
+                detail
+                  ? detail.chi_tiet_ve
+                      .filter((ticket) => ticket.trang_thai_ve === 'HIEU_LUC')
+                      .reduce((sum, ticket) => sum + Number(ticket.gia_ve), 0)
+                  : undefined
+              }
+              addonAfter="đ"
+              style={{ width: '100%' }}
+              value={refundAmount}
+              onChange={(value) => setRefundAmount(value ?? 0)}
+            />
+          </div>
+        </Space>
+      </Modal>
     </Space>
   );
 }

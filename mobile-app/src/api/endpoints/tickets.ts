@@ -49,10 +49,9 @@ export const ticketsApi = {
     return response.data.data.chuyen_xe;
   },
 
-  async checkIn(token: string): Promise<CheckinResult> {
-    const response = await apiClient.post<ApiEnvelope<CheckinResult>>('/tickets/check-in', {
-      ma_qr: token,
-    });
+  async checkIn(input: string | { ma_qr?: string; ma_ve?: string }): Promise<CheckinResult> {
+    const body = typeof input === 'string' ? { ma_qr: input } : input;
+    const response = await apiClient.post<ApiEnvelope<CheckinResult>>('/tickets/check-in', body);
     return response.data.data;
   },
 };

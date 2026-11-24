@@ -411,8 +411,9 @@ export function UsersPage() {
               />
               <Select<number>
                 allowClear
+                aria-label="Lọc theo vai trò"
                 placeholder="Vai trò"
-                style={{ width: 210, minWidth: 210 }}
+                style={{ width: 230, minWidth: 230 }}
                 value={roleId}
                 loading={rolesQuery.isFetching}
                 onChange={(value) => {
@@ -428,9 +429,10 @@ export function UsersPage() {
                 <Select<number>
                   allowClear
                   showSearch
+                  aria-label="Lọc theo chi nhánh"
                   optionFilterProp="label"
                   placeholder="Chi nhánh"
-                  style={{ width: 230, minWidth: 230 }}
+                  style={{ width: 240, minWidth: 240 }}
                   value={branchId}
                   loading={branchesQuery.isFetching}
                   onChange={(value) => {
@@ -442,8 +444,9 @@ export function UsersPage() {
               ) : null}
               <Select<AccountStatus>
                 allowClear
+                aria-label="Lọc theo trạng thái"
                 placeholder="Trạng thái"
-                style={{ width: 170, minWidth: 170 }}
+                style={{ width: 180, minWidth: 180 }}
                 value={status}
                 onChange={(value) => {
                   setStatus(value);
@@ -533,7 +536,7 @@ export function UsersPage() {
               label="Email"
               rules={[{ type: 'email', message: 'Email không hợp lệ' }]}
             >
-              <Input placeholder="nhanvien@futa.vn" />
+              <Input placeholder="nhanvien@mikey.vn" />
             </Form.Item>
 
             <Form.Item

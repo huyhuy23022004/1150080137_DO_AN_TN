@@ -34,7 +34,7 @@ const quote: BookingQuote = {
 
 const booking: BookingOrder = {
   ma_don_ve: 'DON001',
-  ma_dinh_danh_don: 'FUTA001',
+  ma_dinh_danh_don: 'MIKEY001',
   ma_chuyen: 12,
   ma_khach_hang: 'ND001',
   ho_ten_khach: 'Nguyễn Văn An',
@@ -45,6 +45,10 @@ const booking: BookingOrder = {
   ma_diem_don: 1,
   ma_diem_tra: 2,
   tong_tien: '150000',
+  so_tien_hoan: '0',
+  ly_do_hoan: null,
+  thoi_gian_hoan: null,
+  nguoi_hoan: null,
   trang_thai_don: 'CHO_THANH_TOAN',
   thoi_gian_tao: '2026-10-24T01:00:00.000Z',
   chi_tiet_ve: [],
@@ -97,6 +101,24 @@ describe('booking API contracts', () => {
     );
   });
 
+  it('sends a refund request and unwraps the updated booking', async () => {
+    const refunded = { ...booking, trang_thai_don: 'DA_HUY', so_tien_hoan: '150000' };
+    mockedClient.post.mockResolvedValue({ data: { data: { don_dat_ve: refunded } } });
+
+    await expect(
+      bookingsApi.refund('DON001', {
+        ly_do: 'Khách yêu cầu hoàn tiền',
+        so_tien_hoan: 150000,
+        danh_sach_ma_ve: ['VE001'],
+      }),
+    ).resolves.toEqual(refunded);
+    expect(mockedClient.post).toHaveBeenCalledWith('/bookings/DON001/refund', {
+      ly_do: 'Khách yêu cầu hoàn tiền',
+      so_tien_hoan: 150000,
+      danh_sach_ma_ve: ['VE001'],
+    });
+  });
+
   it('unwraps booking detail', async () => {
     mockedClient.get.mockResolvedValue({ data: { data: { don_dat_ve: booking } } });
 
@@ -108,7 +130,7 @@ describe('payment and ticket API contracts', () => {
   it('unwraps the VNPAY payment URL', async () => {
     const payment = {
       ma_don_ve: 'DON001',
-      ma_dinh_danh_don: 'FUTA001',
+      ma_dinh_danh_don: 'MIKEY001',
       so_tien: '150000',
       payment_url: 'https://sandbox.vnpayment.vn/pay',
       het_han_thanh_toan: '2026-10-24T01:10:00.000Z',
@@ -151,6 +173,16 @@ describe('payment and ticket API contracts', () => {
     await expect(ticketsApi.checkIn('qr-token')).resolves.toEqual(checkin);
     expect(mockedClient.post).toHaveBeenCalledWith('/tickets/check-in', {
       ma_qr: 'qr-token',
+    });
+  });
+
+  it('checks in a walk-in passenger by ticket id', async () => {
+    const checkin: CheckinResult = { already_checked_in: false, ve: ticket };
+    mockedClient.post.mockResolvedValue({ data: { data: checkin } });
+
+    await expect(ticketsApi.checkIn({ ma_ve: 'VE001' })).resolves.toEqual(checkin);
+    expect(mockedClient.post).toHaveBeenCalledWith('/tickets/check-in', {
+      ma_ve: 'VE001',
     });
   });
 });

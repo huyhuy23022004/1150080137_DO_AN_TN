@@ -8,6 +8,7 @@ export interface StatisticsController {
   revenue: RequestHandler;
   revenueByRoute: RequestHandler;
   revenueByBranch: RequestHandler;
+  finance: RequestHandler;
 }
 
 function toActor(req: Request): StatisticsActor {
@@ -52,6 +53,11 @@ export function createStatisticsController(service: StatisticsService): Statisti
     revenueByBranch: asyncHandler(async (req, res) => {
       const report = await service.getRevenueByBranch(toActor(req), parseQuery(req));
       sendSuccess(res, { bao_cao_doanh_thu_theo_chi_nhanh: report });
+    }),
+
+    finance: asyncHandler(async (req, res) => {
+      const report = await service.getFinance(toActor(req), parseQuery(req));
+      sendSuccess(res, { bao_cao_tai_chinh: report });
     }),
   };
 }

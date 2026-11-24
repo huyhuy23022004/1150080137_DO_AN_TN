@@ -13,6 +13,7 @@ export interface BookingController {
   getById: RequestHandler;
   getByCode: RequestHandler;
   cancel: RequestHandler;
+  refund: RequestHandler;
   confirmCash: RequestHandler;
 }
 
@@ -124,6 +125,24 @@ export function createBookingController(
 
     cancel: asyncHandler(async (req, res) => {
       const booking = await service.cancel(String(req.params.id), toActor(req));
+      sendSuccess(res, { don_dat_ve: booking });
+    }),
+
+    refund: asyncHandler(async (req, res) => {
+      const body = req.body as {
+        ly_do: string;
+        so_tien_hoan?: number | string;
+        danh_sach_ma_ve?: string[];
+      };
+      const booking = await service.refund(
+        String(req.params.id),
+        {
+          ly_do: body.ly_do,
+          so_tien_hoan: body.so_tien_hoan,
+          danh_sach_ma_ve: body.danh_sach_ma_ve,
+        },
+        toActor(req),
+      );
       sendSuccess(res, { don_dat_ve: booking });
     }),
 

@@ -109,7 +109,7 @@ export function AdminLayout() {
           <span className="brand-mark">F</span>
           {!collapsed && (
             <div>
-              <p className="brand-title">FUTA Bus</p>
+              <p className="brand-title">Mikey Bus</p>
               <span className="brand-subtitle">Admin Portal</span>
             </div>
           )}
@@ -167,7 +167,7 @@ export function AdminLayout() {
         </Content>
 
         <Footer style={{ textAlign: 'center', color: '#98a2b3', fontSize: 12 }}>
-          FUTA Bus Admin © {new Date().getFullYear()}
+          Mikey Bus Admin © {new Date().getFullYear()}
         </Footer>
       </Layout>
     </Layout>

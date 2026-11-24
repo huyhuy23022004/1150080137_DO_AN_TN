@@ -53,7 +53,7 @@ export function toVnpayOrderInfo(value: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 
-  return (normalized || 'Thanh toan don hang FUTA').slice(0, 255);
+  return (normalized || 'Thanh toan don hang MIKEY').slice(0, 255);
 }
 
 function encodeValue(value: string): string {

@@ -17,6 +17,7 @@ import type {
   CreatePaymentInput,
   CreateTicketInput,
   ExpiredBookingOrder,
+  RefundTicketsInput,
 } from './bookings.types';
 
 interface TripRow extends RowDataPacket {
@@ -57,6 +58,10 @@ interface OrderRow extends RowDataPacket {
   ma_diem_don: number;
   ma_diem_tra: number;
   tong_tien: string;
+  so_tien_hoan: string;
+  ly_do_hoan: string | null;
+  thoi_gian_hoan: string | null;
+  nguoi_hoan: string | number | null;
   trang_thai_don: string;
   thoi_gian_tao: string;
 }
@@ -111,7 +116,8 @@ interface OrderTripRow extends RowDataPacket {
 const ORDER_COLUMNS = `
   \`ma_don_ve\`, \`ma_dinh_danh_don\`, \`ma_khach_hang\`, \`ho_ten_khach\`,
   \`so_dien_thoai_khach\`, \`email_khach\`, \`ma_nhan_vien_ban\`, \`ma_chi_nhanh_ban\`,
-  \`ma_diem_don\`, \`ma_diem_tra\`, \`tong_tien\`, \`trang_thai_don\`, \`thoi_gian_tao\`
+  \`ma_diem_don\`, \`ma_diem_tra\`, \`tong_tien\`, \`so_tien_hoan\`, \`ly_do_hoan\`,
+  \`thoi_gian_hoan\`, \`nguoi_hoan\`, \`trang_thai_don\`, \`thoi_gian_tao\`
 `;
 
 const ORDER_LIST_COLUMNS = `
@@ -201,6 +207,10 @@ function mapOrder(
     ma_diem_don: Number(row.ma_diem_don),
     ma_diem_tra: Number(row.ma_diem_tra),
     tong_tien: String(row.tong_tien),
+    so_tien_hoan: String(row.so_tien_hoan),
+    ly_do_hoan: row.ly_do_hoan,
+    thoi_gian_hoan: toIsoUtc(row.thoi_gian_hoan),
+    nguoi_hoan: row.nguoi_hoan === null ? null : String(row.nguoi_hoan),
     trang_thai_don: String(row.trang_thai_don),
     thoi_gian_tao: toIsoUtc(row.thoi_gian_tao) ?? String(row.thoi_gian_tao),
     chi_tiet_ve: tickets,
@@ -558,6 +568,32 @@ export class BookingRepository implements BookingRepositoryPort {
 
     const row = rows[0];
     return row ? this.findOrderById(String(row.ma_don_ve)) : null;
+  }
+
+  public async refundTickets(input: RefundTicketsInput, executor: DbExecutor): Promise<void> {
+    if (input.danh_sach_ma_ve.length === 0) {
+      return;
+    }
+
+    await executor.execute<ResultSetHeader>(
+      `UPDATE \`chi_tiet_ve\`
+       SET \`trang_thai_ve\` = 'DA_HUY'
+       WHERE \`ma_don_ve\` = ?
+         AND \`ma_ve\` IN (${placeholders(input.danh_sach_ma_ve.length)})
+         AND \`trang_thai_ve\` = 'HIEU_LUC'`,
+      [input.ma_don_ve, ...input.danh_sach_ma_ve],
+    );
+
+    await executor.execute<ResultSetHeader>(
+      `UPDATE \`don_dat_ve\`
+       SET \`so_tien_hoan\` = \`so_tien_hoan\` + ?,
+           \`ly_do_hoan\` = ?,
+           \`thoi_gian_hoan\` = UTC_TIMESTAMP(),
+           \`nguoi_hoan\` = ?,
+           \`trang_thai_don\` = CASE WHEN ? = 1 THEN 'DA_HUY' ELSE \`trang_thai_don\` END
+       WHERE \`ma_don_ve\` = ?`,
+      [input.so_tien_hoan, input.ly_do, input.nguoi_hoan, input.huy_don ? 1 : 0, input.ma_don_ve],
+    );
   }
 
   public async cancelOrder(id: string, executor: DbExecutor): Promise<void> {

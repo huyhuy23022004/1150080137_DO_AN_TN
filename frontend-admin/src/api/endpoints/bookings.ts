@@ -43,6 +43,17 @@ export const bookingsApi = {
     return response.data.data.don_dat_ve;
   },
 
+  async refund(
+    id: string,
+    input: { ly_do: string; so_tien_hoan?: number; danh_sach_ma_ve?: string[] },
+  ): Promise<BookingDetail> {
+    const response = await http.post<ApiEnvelope<{ don_dat_ve: BookingDetail }>>(
+      `/bookings/${id}/refund`,
+      input,
+    );
+    return response.data.data.don_dat_ve;
+  },
+
   async confirmCash(id: string): Promise<BookingDetail> {
     const response = await http.post<ApiEnvelope<{ don_dat_ve: BookingDetail }>>(
       `/bookings/${id}/confirm-cash`,

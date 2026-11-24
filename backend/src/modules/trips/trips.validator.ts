@@ -131,3 +131,30 @@ export const updateTripStatusValidators: ValidationChain[] = [
 export const tripIdValidators: ValidationChain[] = [
   param('id').isInt({ min: 1 }).withMessage('ID không hợp lệ').toInt(),
 ];
+
+export const cancelTripValidators: ValidationChain[] = [
+  ...tripIdValidators,
+  body('ly_do_huy')
+    .optional({ nullable: true })
+    .isString()
+    .trim()
+    .isLength({ max: 255 })
+    .withMessage('Lý do hủy chuyến tối đa 255 ký tự'),
+];
+
+export const exportTripsValidators: ValidationChain[] = [
+  query('periodType')
+    .optional()
+    .isIn(['all', 'day', 'month', 'year', 'range'])
+    .withMessage('periodType không hợp lệ'),
+  validateDate('date'),
+  query('month').optional().isInt({ min: 1, max: 12 }).toInt(),
+  query('year').optional().isInt({ min: 2000, max: 2100 }).toInt(),
+  validateDate('from'),
+  validateDate('to'),
+  query('routeId').optional().isInt({ min: 1 }).toInt(),
+  query('status')
+    .optional()
+    .isIn([...TRIP_STATUS_VALUES])
+    .withMessage('Trạng thái chuyến không hợp lệ'),
+];

@@ -149,7 +149,7 @@ export class PaymentService {
     const paymentUrl = buildVnpayPaymentUrl(this.settings, {
       txnRef: order.ma_dinh_danh_don,
       amount: order.tong_tien,
-      orderInfo: `Thanh toan ve FUTA ${order.ma_dinh_danh_don}`,
+      orderInfo: `Thanh toan ve MIKEY ${order.ma_dinh_danh_don}`,
       ipAddr,
       createdAt: now,
     });

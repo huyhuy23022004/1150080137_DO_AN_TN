@@ -15,10 +15,10 @@ vi.mock('../../src/db/transaction', () => ({
 
 const NOW = new Date('2026-10-21T08:00:00.000Z');
 const SECRET = 'test_vnpay_hash_secret_at_least_32_characters';
-const ORDER_CODE = 'FUTA261021000001';
+const ORDER_CODE = 'MIKEY261021000001';
 
 const SETTINGS: VnpaySettings = {
-  tmnCode: 'FUTATEST',
+  tmnCode: 'MIKEYTEST',
   hashSecret: SECRET,
   url: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
   returnUrl: 'http://localhost:3000/api/v1/payments/vnpay/return',
@@ -116,7 +116,7 @@ function callbackParams(overrides: Record<string, string> = {}): Record<string, 
     vnp_TransactionNo: '14000001',
     vnp_BankCode: 'NCB',
     vnp_PayDate: '20261021150100',
-    vnp_OrderInfo: 'Thanh toan ve FUTA',
+    vnp_OrderInfo: 'Thanh toan ve MIKEY',
     ...overrides,
   };
 
@@ -135,7 +135,7 @@ describe('PaymentService - VNPAY', () => {
 
     expect(result.ma_don_ve).toBe('100');
     expect(result.so_tien).toBe('640000.00');
-    expect(result.payment_url).toContain('vnp_TxnRef=FUTA261021000001');
+    expect(result.payment_url).toContain('vnp_TxnRef=MIKEY261021000001');
     expect(result.payment_url).toContain('vnp_Amount=64000000');
     expect(result.payment_url).toContain('vnp_CreateDate=20261021150000');
     expect(result.payment_url).toContain('vnp_ExpireDate=20261021151200');

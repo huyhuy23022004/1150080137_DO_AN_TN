@@ -188,7 +188,7 @@ export const config = {
   isDevelopment,
   isTest,
   app: {
-    name: readString('APP_NAME', 'FUTA Bus System'),
+    name: readString('APP_NAME', 'Mikey Bus System'),
     timezone: readString('APP_TIMEZONE', 'Asia/Ho_Chi_Minh'),
   },
   server: {
@@ -220,7 +220,7 @@ export const config = {
     port: readInt('REDIS_PORT', 6379, 1, 65_535),
     password: readOptionalString('REDIS_PASSWORD'),
     db: readInt('REDIS_DB', 0, 0, 15),
-    keyPrefix: readString('REDIS_KEY_PREFIX', 'futa:'),
+    keyPrefix: readString('REDIS_KEY_PREFIX', 'mikey:'),
     tls: readBool('REDIS_TLS', false),
   },
   jwt: {
@@ -228,11 +228,11 @@ export const config = {
     refreshSecret,
     accessTtlSeconds,
     refreshTtlSeconds,
-    issuer: readString('JWT_ISSUER', 'futa-bus-system'),
-    audience: readString('JWT_AUDIENCE', 'futa-client'),
+    issuer: readString('JWT_ISSUER', 'mikey-bus-system'),
+    audience: readString('JWT_AUDIENCE', 'mikey-client'),
   },
   cookie: {
-    name: readString('REFRESH_COOKIE_NAME', 'futa_refresh_token'),
+    name: readString('REFRESH_COOKIE_NAME', 'mikey_refresh_token'),
     secure: cookieSecure,
     sameSite: cookieSameSite,
     domain: cookieDomain ?? undefined,
@@ -283,11 +283,11 @@ export const config = {
       'PAYMENT_RESULT_REDIRECT_URL',
       'http://localhost:5173/payment/result',
     ),
-    mobileDeeplinkScheme: readString('MOBILE_DEEPLINK_SCHEME', 'futaapp'),
+    mobileDeeplinkScheme: readString('MOBILE_DEEPLINK_SCHEME', 'mikeybus'),
   },
   qr: {
     secret: qrSecret,
-    issuer: readString('QR_ISSUER', 'FUTA'),
+    issuer: readString('QR_ISSUER', 'MIKEY'),
     checkinOpenHoursBefore: readInt('QR_CHECKIN_OPEN_HOURS_BEFORE', 24, 0, 168),
     checkinCloseHoursAfter: readInt('QR_CHECKIN_CLOSE_HOURS_AFTER', 2, 0, 168),
   },

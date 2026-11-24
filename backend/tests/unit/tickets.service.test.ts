@@ -54,7 +54,7 @@ function createHarness(options: HarnessOptions = {}) {
     return {
       ma_ve: '501',
       ma_don_ve: '100',
-      ma_dinh_danh_don: 'FUTA261021000001',
+      ma_dinh_danh_don: 'MIKEY261021000001',
       ma_chuyen: 10,
       ma_ghe: 1,
       ky_hieu_ghe: 'A1',
@@ -68,7 +68,7 @@ function createHarness(options: HarnessOptions = {}) {
       ho_ten_khach: 'Khách A',
       so_dien_thoai_khach: '0901234567',
       email_khach: 'khach@example.com',
-      ma_chi_nhanh_ban: null,
+      ma_chi_nhanh_ban: 1,
       trang_thai_don: state.orderStatus,
       thoi_gian_tao: NOW.toISOString(),
       thoi_gian_xuat_ben: DEPARTURE,
@@ -86,7 +86,7 @@ function createHarness(options: HarnessOptions = {}) {
     {
       ma_ve: '501',
       ma_don_ve: '100',
-      ma_dinh_danh_don: 'FUTA261021000001',
+      ma_dinh_danh_don: 'MIKEY261021000001',
       ky_hieu_ghe: 'A1',
       ho_ten_khach: 'Khách A',
       so_dien_thoai_khach: '0901234567',
@@ -97,7 +97,7 @@ function createHarness(options: HarnessOptions = {}) {
     {
       ma_ve: '502',
       ma_don_ve: '101',
-      ma_dinh_danh_don: 'FUTA261021000002',
+      ma_dinh_danh_don: 'MIKEY261021000002',
       ky_hieu_ghe: 'A2',
       ho_ten_khach: 'Khách B',
       so_dien_thoai_khach: '0907654321',
@@ -174,6 +174,31 @@ describe('TicketService', () => {
     expect(result.qr_data_url.startsWith('data:image/png;base64,')).toBe(true);
   });
 
+  it.each(['QUAN_TRI_VIEN', 'QUAN_LY_CHI_NHANH', 'NHAN_VIEN_PHONG_VE', 'DIEU_HANH'] as const)(
+    'allows %s to read ticket QR',
+    async (role) => {
+      const harness = createHarness();
+      const actor = {
+        ...CUSTOMER,
+        ten_vai_tro: role,
+        ma_chi_nhanh: role === 'QUAN_TRI_VIEN' || role === 'DIEU_HANH' ? null : 1,
+      };
+
+      const result = await harness.service.getQr('501', actor);
+
+      expect(result.qr_token).toBe(harness.token);
+      expect(result.qr_data_url.startsWith('data:image/png;base64,')).toBe(true);
+    },
+  );
+
+  it('allows the assigned driver to read ticket QR', async () => {
+    const harness = createHarness();
+
+    const result = await harness.service.getQr('501', DRIVER);
+
+    expect(result.qr_token).toBe(harness.token);
+  });
+
   it('checks in a paid ticket assigned to the driver', async () => {
     const harness = createHarness();
     const result = await harness.service.checkIn({ ma_qr: harness.token }, DRIVER);
@@ -186,6 +211,16 @@ describe('TicketService', () => {
       DRIVER.ma_nguoi_dung,
       expect.anything(),
     );
+  });
+
+  it('checks in by ticket id from the passenger list', async () => {
+    const harness = createHarness();
+
+    const result = await harness.service.checkIn({ ma_ve: '501' }, DRIVER);
+
+    expect(result.already_checked_in).toBe(false);
+    expect(result.ve.trang_thai_soat_ve).toBe('DA_LEN_XE');
+    expect(harness.repository.findById).toHaveBeenCalledWith('501', expect.anything(), true);
   });
 
   it('returns already_checked_in when the QR is scanned twice', async () => {
@@ -203,7 +238,7 @@ describe('TicketService', () => {
     const harness = createHarness();
 
     await expect(
-      harness.service.checkIn({ ma_qr: 'FUTA1.fake.signature' }, DRIVER),
+      harness.service.checkIn({ ma_qr: 'MIKEY1.fake.signature' }, DRIVER),
     ).rejects.toMatchObject({ code: ERROR_CODES.TICKET_INVALID_QR });
   });
 

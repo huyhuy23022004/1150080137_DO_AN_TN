@@ -22,6 +22,9 @@ export interface Trip {
   thoi_gian_den_du_kien: string;
   gia_ve_co_ban: string;
   trang_thai: TripStatus;
+  ly_do_huy: string | null;
+  thoi_gian_huy: string | null;
+  doanh_thu: string;
   so_ghe_da_dat: number;
   so_ghe_dang_giu: number;
   so_ghe_trong: number;

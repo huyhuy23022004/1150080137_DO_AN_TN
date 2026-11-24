@@ -1,8 +1,19 @@
 import type { ApiEnvelope } from '@/types/api';
-import type { Route, RouteInput, RouteListFilters, RouteListResult } from '@/types/route';
+import type {
+  Route,
+  RouteInput,
+  RouteListFilters,
+  RouteListResult,
+  RouteProvinceOptions,
+} from '@/types/route';
 import { http } from '../http';
 
 export const routesApi = {
+  async listProvinces(): Promise<RouteProvinceOptions> {
+    const response = await http.get<ApiEnvelope<RouteProvinceOptions>>('/routes/provinces');
+    return response.data.data;
+  },
+
   async list(filters: RouteListFilters): Promise<RouteListResult> {
     const response = await http.get<ApiEnvelope<Route[]>>('/routes', { params: filters });
 

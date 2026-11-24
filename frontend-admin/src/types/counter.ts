@@ -1,4 +1,4 @@
-﻿import type { PaymentMethod } from './booking';
+﻿import type { BookingDetail, PaymentMethod } from './booking';
 
 export type SeatAvailability = 'TRONG' | 'DANG_GIU' | 'DA_DAT';
 
@@ -50,16 +50,8 @@ export interface CreateCounterBookingInput {
   phuong_thuc_thanh_toan: PaymentMethod;
 }
 
-export interface CreatedCounterBooking {
-  ma_don_ve: string;
-  ma_dinh_danh_don: string;
-  tong_tien: string;
-  trang_thai_don: string;
-  thoi_gian_het_han: string | null;
-}
-
 export interface CreateCounterBookingResult {
-  don_dat_ve: CreatedCounterBooking;
+  don_dat_ve: BookingDetail;
   payment_url?: string;
 }
 

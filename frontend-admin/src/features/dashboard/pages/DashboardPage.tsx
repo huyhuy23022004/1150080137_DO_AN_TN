@@ -1,12 +1,14 @@
 import {
   CheckCircleOutlined,
   DollarOutlined,
+  DownloadOutlined,
   FileTextOutlined,
   ProfileOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
 import {
   Alert,
+  App,
   Button,
   Card,
   Col,
@@ -25,13 +27,21 @@ import {
 import dayjs, { type Dayjs } from 'dayjs';
 import { type ReactNode, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { statisticsApi } from '@/api/endpoints/statistics';
 import { useAuthStore } from '@/features/auth/auth.store';
+import { downloadBlob } from '@/lib/download';
 import { formatCompactNumber, formatCurrency, formatDate } from '@/lib/format';
 import { isBranchScopedRole } from '@/lib/roles';
-import type { RevenueRouteItem } from '@/types/statistics';
-import { toBranchChartData, toRouteChartData, toTimeChartData } from '../chart-data';
+import type { FinanceTimeItem, RevenueRouteItem } from '@/types/statistics';
+import {
+  toBranchChartData,
+  toFinanceChartData,
+  toRouteChartData,
+  toTimeChartData,
+} from '../chart-data';
 import {
   useBranchOptions,
+  useFinanceReport,
   useRevenueByBranch,
   useRevenueByRoute,
   useRevenueTimeReport,
@@ -116,10 +126,12 @@ function QueryError({ error, title }: { error: Error | null; title: string }) {
 }
 
 export function DashboardPage() {
+  const { message } = App.useApp();
   const user = useAuthStore((state) => state.user);
   const [range, setRange] = useState<DateRange>(() => [dayjs().subtract(29, 'day'), dayjs()]);
-  const [groupBy, setGroupBy] = useState<'day' | 'month'>('day');
+  const [groupBy, setGroupBy] = useState<'day' | 'month' | 'year'>('day');
   const [branchId, setBranchId] = useState<number | undefined>();
+  const [exporting, setExporting] = useState(false);
 
   const canFilterBranch = user ? !isBranchScopedRole(user.ten_vai_tro) : false;
 
@@ -130,6 +142,7 @@ export function DashboardPage() {
   };
 
   const timeQuery = useRevenueTimeReport({ ...filters, group_by: groupBy });
+  const financeQuery = useFinanceReport({ ...filters, group_by: groupBy });
   const routeQuery = useRevenueByRoute(filters);
   const branchQuery = useRevenueByBranch(filters, canFilterBranch);
   const branchesQuery = useBranchOptions(canFilterBranch);
@@ -142,10 +155,17 @@ export function DashboardPage() {
   const timeData = timeQuery.data
     ? toTimeChartData(timeQuery.data.items, timeQuery.data.group_by)
     : [];
+  const finance = financeQuery.data?.summary;
+  const financeData = financeQuery.data
+    ? toFinanceChartData(financeQuery.data.items, financeQuery.data.group_by)
+    : [];
   const routeData = toRouteChartData(routeQuery.data?.items ?? []);
   const branchData = toBranchChartData(branchQuery.data?.items ?? []);
   const isRefreshing =
-    timeQuery.isFetching || routeQuery.isFetching || (canFilterBranch && branchQuery.isFetching);
+    timeQuery.isFetching ||
+    financeQuery.isFetching ||
+    routeQuery.isFetching ||
+    (canFilterBranch && branchQuery.isFetching);
 
   const presets = [
     { label: '7 ngày gần nhất', value: [dayjs().subtract(6, 'day'), dayjs()] as DateRange },
@@ -173,9 +193,23 @@ export function DashboardPage() {
       ),
     },
     {
-      title: 'Doanh thu',
-      dataIndex: 'tong_doanh_thu',
-      key: 'tong_doanh_thu',
+      title: 'Doanh thu gộp',
+      dataIndex: 'doanh_thu_gop',
+      key: 'doanh_thu_gop',
+      align: 'right',
+      render: (value: string) => formatCurrency(value),
+    },
+    {
+      title: 'Tiền hoàn',
+      dataIndex: 'tien_hoan',
+      key: 'tien_hoan',
+      align: 'right',
+      render: (value: string) => formatCurrency(value),
+    },
+    {
+      title: 'Doanh thu thuần',
+      dataIndex: 'doanh_thu_thuan',
+      key: 'doanh_thu_thuan',
       align: 'right',
       render: (value: string) => formatCurrency(value),
     },
@@ -199,14 +233,74 @@ export function DashboardPage() {
     },
   ];
 
+  const financeColumns: TableColumnsType<FinanceTimeItem> = [
+    { title: 'Kỳ', dataIndex: 'ky', key: 'ky' },
+    {
+      title: 'Doanh thu thuần',
+      dataIndex: 'doanh_thu_thuan',
+      key: 'doanh_thu_thuan',
+      align: 'right',
+      render: (value: string) => formatCurrency(value),
+    },
+    {
+      title: 'Quỹ lương',
+      dataIndex: 'quy_luong',
+      key: 'quy_luong',
+      align: 'right',
+      render: (value: string) => formatCurrency(value),
+    },
+    {
+      title: 'Chi phí vận hành',
+      dataIndex: 'chi_phi_van_hanh',
+      key: 'chi_phi_van_hanh',
+      align: 'right',
+      render: (value: string) => formatCurrency(value),
+    },
+    {
+      title: 'Lợi nhuận trước thuế',
+      dataIndex: 'loi_nhuan_truoc_thue',
+      key: 'loi_nhuan_truoc_thue',
+      align: 'right',
+      render: (value: string) => formatCurrency(value),
+    },
+    {
+      title: 'Thuế TNDN',
+      dataIndex: 'thue_tndn',
+      key: 'thue_tndn',
+      align: 'right',
+      render: (value: string) => formatCurrency(value),
+    },
+    {
+      title: 'Lợi nhuận sau thuế',
+      dataIndex: 'loi_nhuan_sau_thue',
+      key: 'loi_nhuan_sau_thue',
+      align: 'right',
+      render: (value: string) => formatCurrency(value),
+    },
+  ];
+
   function handleRangeChange(values: DateRange | null): void {
     if (values?.[0] && values[1]) {
       setRange([values[0], values[1]]);
     }
   }
 
+  async function handleExportExcel(): Promise<void> {
+    setExporting(true);
+    try {
+      const file = await statisticsApi.exportExcel({ ...filters, group_by: groupBy });
+      downloadBlob(file.blob, file.filename);
+      message.success('Đã xuất báo cáo Excel');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Xuất Excel thất bại');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   function refetchAll(): void {
     void timeQuery.refetch();
+    void financeQuery.refetch();
     void routeQuery.refetch();
 
     if (canFilterBranch) {
@@ -229,13 +323,14 @@ export function DashboardPage() {
               }}
             />
 
-            <Select<'day' | 'month'>
+            <Select<'day' | 'month' | 'year'>
               value={groupBy}
               style={{ width: 150 }}
               onChange={setGroupBy}
               options={[
                 { value: 'day', label: 'Theo ngày' },
                 { value: 'month', label: 'Theo tháng' },
+                { value: 'year', label: 'Theo năm' },
               ]}
             />
 
@@ -263,6 +358,13 @@ export function DashboardPage() {
 
           <Space>
             <Typography.Text type="secondary">{rangeLabel}</Typography.Text>
+            <Button
+              icon={<DownloadOutlined />}
+              loading={exporting}
+              onClick={() => void handleExportExcel()}
+            >
+              Xuất Excel
+            </Button>
             <Button icon={<ReloadOutlined />} loading={isRefreshing} onClick={refetchAll}>
               Làm mới
             </Button>
@@ -273,8 +375,8 @@ export function DashboardPage() {
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} xl={6}>
           <KpiCard
-            title="Tổng doanh thu"
-            value={formatCurrency(summary?.tong_doanh_thu)}
+            title="Doanh thu gộp"
+            value={formatCurrency(summary?.doanh_thu_gop)}
             icon={<DollarOutlined />}
             color="#f26522"
             loading={timeQuery.isPending}
@@ -282,28 +384,28 @@ export function DashboardPage() {
         </Col>
         <Col xs={24} sm={12} xl={6}>
           <KpiCard
-            title="Số đơn"
-            value={summary?.so_don ?? 0}
+            title="Tiền hoàn vé"
+            value={formatCurrency(summary?.tien_hoan)}
             icon={<FileTextOutlined />}
-            color="#1677ff"
+            color="#b42318"
             loading={timeQuery.isPending}
           />
         </Col>
         <Col xs={24} sm={12} xl={6}>
           <KpiCard
-            title="Số vé"
+            title="Doanh thu thuần"
+            value={formatCurrency(summary?.doanh_thu_thuan)}
+            icon={<CheckCircleOutlined />}
+            color="#12b76a"
+            loading={timeQuery.isPending}
+          />
+        </Col>
+        <Col xs={24} sm={12} xl={6}>
+          <KpiCard
+            title="Khách thực tế (vé hợp lệ)"
             value={summary?.so_ve ?? 0}
             icon={<ProfileOutlined />}
             color="#7a5af8"
-            loading={timeQuery.isPending}
-          />
-        </Col>
-        <Col xs={24} sm={12} xl={6}>
-          <KpiCard
-            title="Vé đã soát"
-            value={summary?.so_ve_da_soat ?? 0}
-            icon={<CheckCircleOutlined />}
-            color="#12b76a"
             loading={timeQuery.isPending}
           />
         </Col>
@@ -312,7 +414,11 @@ export function DashboardPage() {
       <Card
         className="page-card"
         title="Doanh thu theo thời gian"
-        extra={<Tag>{groupBy === 'day' ? 'Theo ngày' : 'Theo tháng'}</Tag>}
+        extra={
+          <Tag>
+            {groupBy === 'day' ? 'Theo ngày' : groupBy === 'month' ? 'Theo tháng' : 'Theo năm'}
+          </Tag>
+        }
       >
         {timeQuery.isError ? (
           <QueryError error={timeQuery.error} title="Không thể tải doanh thu theo thời gian" />
@@ -340,6 +446,30 @@ export function DashboardPage() {
                 radius={[6, 6, 0, 0]}
                 maxBarSize={48}
               />
+            </BarChart>
+          </ResponsiveContainer>
+        )}
+      </Card>
+
+      <Card
+        className="page-card"
+        title="Số lượng khách theo thời gian"
+        extra={<Tag>Vé hợp lệ, đã trừ hủy/hoàn</Tag>}
+      >
+        {timeQuery.isError ? (
+          <QueryError error={timeQuery.error} title="Không thể tải số lượng khách" />
+        ) : timeQuery.isPending ? (
+          <Skeleton active paragraph={{ rows: 6 }} />
+        ) : timeData.length === 0 ? (
+          <Empty description="Chưa có dữ liệu khách trong khoảng thời gian này" />
+        ) : (
+          <ResponsiveContainer width="100%" height={260}>
+            <BarChart data={timeData} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eaecf0" />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} fontSize={12} />
+              <Tooltip />
+              <Bar dataKey="so_ve" name="Số khách" fill="#1677ff" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}
@@ -456,6 +586,90 @@ export function DashboardPage() {
           </Col>
         )}
       </Row>
+
+      <Card className="page-card" title="Báo cáo tài chính & thu nhập">
+        <Row gutter={[16, 16]}>
+          <Col xs={24} sm={12} xl={6}>
+            <Statistic
+              title="Doanh thu thuần"
+              value={finance?.doanh_thu_thuan ?? 0}
+              formatter={(value) => formatCurrency(value as number)}
+            />
+          </Col>
+          <Col xs={24} sm={12} xl={6}>
+            <Statistic
+              title="Tổng quỹ lương"
+              value={finance?.quy_luong ?? 0}
+              formatter={(value) => formatCurrency(value as number)}
+            />
+          </Col>
+          <Col xs={24} sm={12} xl={6}>
+            <Statistic
+              title="Thuế TNDN (20%)"
+              value={finance?.thue_tndn ?? 0}
+              formatter={(value) => formatCurrency(value as number)}
+            />
+          </Col>
+          <Col xs={24} sm={12} xl={6}>
+            <Statistic
+              title="Lợi nhuận sau thuế"
+              value={finance?.loi_nhuan_sau_thue ?? 0}
+              formatter={(value) => formatCurrency(value as number)}
+            />
+          </Col>
+          <Col xs={24} sm={12} xl={6}>
+            <Statistic
+              title="Thu nhập chịu thuế TNCN"
+              value={finance?.thu_nhap_chiu_thue ?? 0}
+              formatter={(value) => formatCurrency(value as number)}
+            />
+          </Col>
+          <Col xs={24} sm={12} xl={6}>
+            <Statistic
+              title="Thuế TNCN đã khấu trừ"
+              value={finance?.thue_tncn ?? 0}
+              formatter={(value) => formatCurrency(value as number)}
+            />
+          </Col>
+        </Row>
+      </Card>
+
+      <Card className="page-card" title="Lợi nhuận doanh nghiệp theo thời gian">
+        {financeQuery.isError ? (
+          <QueryError error={financeQuery.error} title="Không thể tải báo cáo tài chính" />
+        ) : financeQuery.isPending ? (
+          <Skeleton active paragraph={{ rows: 7 }} />
+        ) : financeData.length === 0 ? (
+          <Empty description="Chưa có dữ liệu tài chính" />
+        ) : (
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={financeData} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eaecf0" />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                fontSize={12}
+                width={64}
+                tickFormatter={(value: number) => formatCompactNumber(value)}
+              />
+              <Tooltip content={<RevenueTooltip />} />
+              <Bar dataKey="loi_nhuan_truoc_thue" name="Trước thuế" fill="#7a5af8" />
+              <Bar dataKey="loi_nhuan_sau_thue" name="Sau thuế" fill="#12b76a" />
+            </BarChart>
+          </ResponsiveContainer>
+        )}
+        <Table<FinanceTimeItem>
+          style={{ marginTop: 16 }}
+          rowKey="ky"
+          columns={financeColumns}
+          dataSource={financeQuery.data?.items ?? []}
+          loading={financeQuery.isPending}
+          pagination={{ pageSize: 7, showSizeChanger: false }}
+          scroll={{ x: 960 }}
+          locale={{ emptyText: <Empty description="Chưa có dữ liệu" /> }}
+        />
+      </Card>
 
       <Card className="page-card" title="Chi tiết theo tuyến">
         {routeQuery.isError ? (

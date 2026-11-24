@@ -1,9 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
-const ACCESS_TOKEN_KEY = 'futa.access_token';
-const REFRESH_COOKIE_KEY = 'futa.refresh_cookie';
-const REFRESH_TOKEN_KEY = 'futa.refresh_token';
+const ACCESS_TOKEN_KEY = 'mikey.access_token';
+const REFRESH_COOKIE_KEY = 'mikey.refresh_cookie';
+const REFRESH_TOKEN_KEY = 'mikey.refresh_token';
 
 async function secureGet(key: string): Promise<string | null> {
   try {

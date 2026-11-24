@@ -136,28 +136,41 @@ export class TicketService {
     return { ticket, buffer };
   }
 
-  public async checkIn(input: { ma_qr: unknown }, actor: TicketActor): Promise<CheckinResult> {
+  public async checkIn(
+    input: { ma_qr?: unknown; ma_ve?: unknown },
+    actor: TicketActor,
+  ): Promise<CheckinResult> {
     if (actor.ten_vai_tro !== ROLES.TAI_XE) {
       throw forbiddenError('Chỉ tài xế được phép soát vé');
     }
 
     const token = typeof input.ma_qr === 'string' ? input.ma_qr.trim() : '';
-    if (!token || token.length > 1_000) {
+    const ticketId =
+      typeof input.ma_ve === 'string' || typeof input.ma_ve === 'number'
+        ? String(input.ma_ve).trim()
+        : '';
+
+    if ((!token && !ticketId) || token.length > 1_000) {
       throw invalidQrError();
     }
 
-    const payload = verifyTicketQrToken(token);
-    if (!payload) {
+    const payload = token ? verifyTicketQrToken(token) : null;
+    if (token && !payload) {
       throw invalidQrError();
     }
 
     return withTransaction(async (connection) => {
-      const ticket = await this.repository.findByToken(token, connection, true);
+      const ticket = token
+        ? await this.repository.findByToken(token, connection, true)
+        : await this.repository.findById(ticketId, connection, true);
       if (!ticket) {
         throw notFoundError();
       }
 
-      if (ticket.ma_chuyen !== payload.ma_chuyen || ticket.ky_hieu_ghe !== payload.ky_hieu_ghe) {
+      if (
+        payload &&
+        (ticket.ma_chuyen !== payload.ma_chuyen || ticket.ky_hieu_ghe !== payload.ky_hieu_ghe)
+      ) {
         throw invalidQrError();
       }
 

@@ -70,7 +70,7 @@ export interface TicketRepositoryPort {
     customerId: string,
     filters: TicketListFilters,
   ): Promise<{ items: TicketRecord[]; total: number }>;
-  findById(ticketId: string, executor?: DbExecutor): Promise<TicketRecord | null>;
+  findById(ticketId: string, executor?: DbExecutor, lock?: boolean): Promise<TicketRecord | null>;
   findByToken(token: string, executor?: DbExecutor, lock?: boolean): Promise<TicketRecord | null>;
   updateCheckin(ticketId: string, driverId: string, executor: DbExecutor): Promise<boolean>;
   findTripAssignment(tripId: number, executor?: DbExecutor): Promise<TicketTripAssignment | null>;

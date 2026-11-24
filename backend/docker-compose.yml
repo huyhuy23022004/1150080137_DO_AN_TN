@@ -1,9 +1,9 @@
-name: futa-bus-system
+name: mikey-bus-system
 
 services:
   mysql:
     image: mysql:8.0
-    container_name: futa-mysql
+    container_name: mikey-mysql
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
@@ -28,7 +28,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: futa-redis
+    container_name: mikey-redis
     restart: unless-stopped
     command: ['redis-server', '--appendonly', 'yes', '--notify-keyspace-events', 'Ex']
     ports:
@@ -45,7 +45,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: futa-api
+    container_name: mikey-api
     restart: unless-stopped
     env_file:
       - .env

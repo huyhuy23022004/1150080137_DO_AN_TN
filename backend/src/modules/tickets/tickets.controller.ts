@@ -68,8 +68,11 @@ export function createTicketController(service: TicketService): TicketController
     }),
 
     checkIn: asyncHandler(async (req, res) => {
-      const body = req.body as { ma_qr?: unknown; token?: unknown };
-      const result = await service.checkIn({ ma_qr: body.ma_qr ?? body.token }, toActor(req));
+      const body = req.body as { ma_qr?: unknown; token?: unknown; ma_ve?: unknown };
+      const result = await service.checkIn(
+        { ma_qr: body.ma_qr ?? body.token, ma_ve: body.ma_ve },
+        toActor(req),
+      );
 
       sendSuccess(res, {
         already_checked_in: result.already_checked_in,

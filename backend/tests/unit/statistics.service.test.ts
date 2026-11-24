@@ -22,6 +22,9 @@ function createHarness() {
       filtersSeen.push(filters);
       return {
         tong_doanh_thu: '1280000.00',
+        doanh_thu_gop: '1400000.00',
+        tien_hoan: '120000.00',
+        doanh_thu_thuan: '1280000.00',
         so_don: 2,
         so_ve: 4,
         so_ve_da_soat: 3,
@@ -31,6 +34,9 @@ function createHarness() {
       {
         ky: '2026-10-20',
         tong_doanh_thu: '640000.00',
+        doanh_thu_gop: '700000.00',
+        tien_hoan: '60000.00',
+        doanh_thu_thuan: '640000.00',
         so_don: 1,
         so_ve: 2,
         so_ve_da_soat: 2,
@@ -38,6 +44,9 @@ function createHarness() {
       {
         ky: '2026-10-21',
         tong_doanh_thu: '640000.00',
+        doanh_thu_gop: '700000.00',
+        tien_hoan: '60000.00',
+        doanh_thu_thuan: '640000.00',
         so_don: 1,
         so_ve: 2,
         so_ve_da_soat: 1,
@@ -50,9 +59,21 @@ function createHarness() {
         tinh_di: 'TP.HCM',
         tinh_den: 'Lâm Đồng',
         tong_doanh_thu: '1280000.00',
+        doanh_thu_gop: '1400000.00',
+        tien_hoan: '120000.00',
+        doanh_thu_thuan: '1280000.00',
         so_don: 2,
         so_ve: 4,
         so_ve_da_soat: 3,
+      },
+    ]),
+    payrollByMonth: vi.fn(async () => [
+      {
+        thang: 10,
+        nam: 2026,
+        quy_luong: '50000000.00',
+        thu_nhap_chiu_thue: '50000000.00',
+        thue_tncn: '3500000.00',
       },
     ]),
     revenueByBranch: vi.fn(async () => [
@@ -60,6 +81,9 @@ function createHarness() {
         ma_chi_nhanh: null,
         ten_chi_nhanh: 'Kênh trực tuyến',
         tong_doanh_thu: '1280000.00',
+        doanh_thu_gop: '1400000.00',
+        tien_hoan: '120000.00',
+        doanh_thu_thuan: '1280000.00',
         so_don: 2,
         so_ve: 4,
         so_ve_da_soat: 3,
@@ -132,6 +156,22 @@ describe('StatisticsService', () => {
     await expect(
       harness.service.getRevenue(ADMIN, { tu_ngay: '31-12-2026' }),
     ).rejects.toMatchObject({ code: ERROR_CODES.VALIDATION_ERROR });
+  });
+
+  it('builds finance report with payroll, corporate and personal tax', async () => {
+    const harness = createHarness();
+
+    const report = await harness.service.getFinance(ADMIN, {
+      tu_ngay: '2026-10-01',
+      den_ngay: '2026-10-31',
+      group_by: 'month',
+    });
+
+    expect(report.summary.doanh_thu_thuan).toBe('1280000.00');
+    expect(report.summary.quy_luong).toBe('50000000.00');
+    expect(report.summary.thue_tncn).toBe('3500000.00');
+    expect(report.items).toHaveLength(2);
+    expect(report.items[0]?.ky).toBe('2026-10-20');
   });
 
   it('returns revenue grouped by route and by branch', async () => {

@@ -4,6 +4,8 @@ import {
   type BottomTabNavigationOptions,
 } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useMemo } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BootSplashScreen } from '../features/auth/BootSplashScreen';
 import { LoginScreen } from '../features/auth/LoginScreen';
 import { RegisterScreen } from '../features/auth/RegisterScreen';
@@ -39,19 +41,30 @@ const stackOptions = {
   contentStyle: { backgroundColor: colors.background },
 };
 
-const tabOptions: BottomTabNavigationOptions = {
+const baseTabOptions: BottomTabNavigationOptions = {
   headerShown: false,
   tabBarActiveTintColor: colors.brand,
   tabBarInactiveTintColor: colors.muted,
-  tabBarStyle: {
-    backgroundColor: colors.surface,
-    borderTopColor: colors.border,
-    height: 62,
-    paddingTop: 6,
-    paddingBottom: 8,
-  },
   tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
 };
+
+function useTabOptions(): BottomTabNavigationOptions {
+  const insets = useSafeAreaInsets();
+
+  return useMemo(
+    () => ({
+      ...baseTabOptions,
+      tabBarStyle: {
+        backgroundColor: colors.surface,
+        borderTopColor: colors.border,
+        height: 62 + insets.bottom,
+        paddingTop: 6,
+        paddingBottom: 8 + insets.bottom,
+      },
+    }),
+    [insets.bottom],
+  );
+}
 
 function GuestNavigator() {
   return (
@@ -73,6 +86,8 @@ function GuestNavigator() {
 }
 
 function PassengerTabs() {
+  const tabOptions = useTabOptions();
+
   return (
     <PassengerTab.Navigator screenOptions={tabOptions}>
       <PassengerTab.Screen
@@ -162,6 +177,8 @@ function PassengerNavigator() {
 }
 
 function DriverTabs() {
+  const tabOptions = useTabOptions();
+
   return (
     <DriverTab.Navigator screenOptions={tabOptions}>
       <DriverTab.Screen

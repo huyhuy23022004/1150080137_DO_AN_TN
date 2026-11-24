@@ -71,6 +71,10 @@ export interface BookingRecord {
   ma_diem_don: number;
   ma_diem_tra: number;
   tong_tien: string;
+  so_tien_hoan: string;
+  ly_do_hoan: string | null;
+  thoi_gian_hoan: string | null;
+  nguoi_hoan: string | null;
   trang_thai_don: string;
   thoi_gian_tao: string;
   chi_tiet_ve: BookingTicketRecord[];
@@ -129,6 +133,21 @@ export interface CreateBookingInput {
   email_khach?: string;
   phuong_thuc_thanh_toan?: PaymentMethod;
   idempotency_key?: string | null;
+}
+
+export interface RefundBookingInput {
+  ly_do: string;
+  so_tien_hoan?: number | string;
+  danh_sach_ma_ve?: string[];
+}
+
+export interface RefundTicketsInput {
+  ma_don_ve: string;
+  danh_sach_ma_ve: string[];
+  so_tien_hoan: string;
+  ly_do: string;
+  nguoi_hoan: string;
+  huy_don: boolean;
 }
 
 export interface BookingQuoteSeat {
@@ -220,6 +239,7 @@ export interface BookingRepositoryPort {
   lockOrder(id: string, executor: DbExecutor): Promise<BookingRecord | null>;
   findOrderByIdentifier(code: string): Promise<BookingRecord | null>;
   cancelOrder(id: string, executor: DbExecutor): Promise<void>;
+  refundTickets(input: RefundTicketsInput, executor: DbExecutor): Promise<void>;
   confirmCashPayment(id: string, executor: DbExecutor): Promise<void>;
   findExpiredOrders(cutoffUtc: string, limit: number): Promise<ExpiredBookingOrder[]>;
 }

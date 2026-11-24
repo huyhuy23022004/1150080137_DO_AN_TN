@@ -57,7 +57,7 @@ export function LoginPage() {
           </span>
           <div>
             <Typography.Title level={4} style={{ margin: 0 }}>
-              FUTA Bus Admin
+              Mikey Bus Admin
             </Typography.Title>
             <Typography.Text type="secondary">Hệ thống quản trị vận tải</Typography.Text>
           </div>

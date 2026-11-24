@@ -8,6 +8,7 @@ import {
   ScheduleOutlined,
   ShopOutlined,
   TeamOutlined,
+  WalletOutlined,
 } from '@ant-design/icons';
 import type { ReactNode } from 'react';
 import { ADMIN_ROLES, ROLES, type AdminRole } from '@/lib/roles';
@@ -67,6 +68,12 @@ export const APP_ROUTES: readonly AppRouteMeta[] = [
     label: 'Phòng vé',
     icon: <ShopOutlined />,
     roles: [ROLES.QUAN_TRI_VIEN, ROLES.QUAN_LY_CHI_NHANH, ROLES.NHAN_VIEN_PHONG_VE],
+  },
+  {
+    path: '/payroll',
+    label: 'Ca làm việc & Lương',
+    icon: <WalletOutlined />,
+    roles: [ROLES.QUAN_TRI_VIEN, ROLES.QUAN_LY_CHI_NHANH, ROLES.DIEU_HANH],
   },
   {
     path: '/orders',

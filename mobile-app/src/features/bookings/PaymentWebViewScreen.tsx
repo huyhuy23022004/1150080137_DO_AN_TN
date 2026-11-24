@@ -91,16 +91,28 @@ export function PaymentWebViewScreen({ route, navigation }: Props) {
     [finish],
   );
 
-  const onShouldStartLoadWithRequest = useCallback(
-    (request: WebViewNavigation) => {
-      if (request.url.includes(env.vnpayReturnPath)) {
-        void handleReturnUrl(request.url);
-        return false;
-      }
+  const onShouldStartLoadWithRequest = useCallback((request: WebViewNavigation) => {
+    if (request.url.includes(env.vnpayReturnPath)) {
+      setProcessing(true);
+    }
 
-      return true;
+    return true;
+  }, []);
+
+  const handleMessage = useCallback(
+    (event: { nativeEvent: { data: string } }) => {
+      try {
+        const payload = JSON.parse(event.nativeEvent.data) as { type?: string };
+        if (payload.type === 'vnpay_return') {
+          handledReturn.current = true;
+          setProcessing(true);
+          void finish();
+        }
+      } catch {
+        // Ignore non-JSON messages from the payment page.
+      }
     },
-    [handleReturnUrl],
+    [finish],
   );
 
   useEffect(() => {
@@ -129,6 +141,7 @@ export function PaymentWebViewScreen({ route, navigation }: Props) {
         mixedContentMode="always"
         originWhitelist={['*']}
         onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
+        onMessage={handleMessage}
         onNavigationStateChange={(state) => {
           if (state.url.includes(env.vnpayReturnPath)) {
             void handleReturnUrl(state.url);

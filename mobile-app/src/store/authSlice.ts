@@ -6,7 +6,7 @@ import { appStorage, sessionStorage } from '../services/storage';
 import type { LoginInput, PublicUser, RegisterInput, UpdateProfileInput } from '../types/auth';
 import type { RootState } from './index';
 
-const USER_CACHE_KEY = 'futa.cached_user';
+const USER_CACHE_KEY = 'mikey.cached_user';
 
 type AuthStatus = 'bootstrapping' | 'guest' | 'authenticated';
 

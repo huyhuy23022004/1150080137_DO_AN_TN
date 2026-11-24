@@ -5,6 +5,7 @@ import { ERROR_CODES } from '../../common/errors/error-codes';
 import { HTTP_STATUS } from '../../common/http-status';
 import { sendSuccess } from '../../common/response';
 import { logger } from '../../config/logger';
+import { renderVnpayReturnPage } from './payments.return-page';
 import type { PaymentActor, VnpayProcessResult } from './payments.types';
 import type { PaymentService } from './payments.service';
 
@@ -30,6 +31,11 @@ function toActor(req: Request): PaymentActor {
 
 function clientIp(req: Request): string {
   return req.ip ?? req.socket.remoteAddress ?? '127.0.0.1';
+}
+
+function prefersHtml(req: Request): boolean {
+  const accept = req.get('accept') ?? '';
+  return accept.includes('text/html') && !accept.includes('application/json');
 }
 
 function toReturnError(result: VnpayProcessResult): AppError | null {
@@ -83,10 +89,30 @@ export function createPaymentController(service: PaymentService): PaymentControl
 
     vnpayReturn: asyncHandler(async (req, res) => {
       const result = await service.processVnpayCallback(req.query as Record<string, unknown>);
+      const wantsHtml = prefersHtml(req);
 
       const error = toReturnError(result);
       if (error) {
+        if (wantsHtml) {
+          res
+            .status(error.statusCode)
+            .type('html')
+            .send(
+              renderVnpayReturnPage({
+                ...result,
+                message: error.message,
+                thanh_cong: false,
+              }),
+            );
+          return;
+        }
+
         throw error;
+      }
+
+      if (wantsHtml) {
+        res.type('html').send(renderVnpayReturnPage(result));
+        return;
       }
 
       sendSuccess(res, { ket_qua_thanh_toan: result });

@@ -37,6 +37,7 @@ export const queryKeys = {
     list: (filters: RouteListFilters) => ['routes', 'list', filters] as const,
     detail: (id: number) => ['routes', 'detail', id] as const,
     options: ['routes', 'options'] as const,
+    provinces: ['routes', 'provinces'] as const,
   },
   trips: {
     all: ['trips'] as const,
@@ -48,6 +49,10 @@ export const queryKeys = {
     list: (filters: BookingListFilters) => ['bookings', 'list', filters] as const,
     detail: (id: string) => ['bookings', 'detail', id] as const,
   },
+  tickets: {
+    all: ['tickets'] as const,
+    qr: (id: string) => ['tickets', 'qr', id] as const,
+  },
   counter: {
     all: ['counter'] as const,
     trips: (filters: { ma_tuyen?: number; ngay?: string }) =>
@@ -55,9 +60,19 @@ export const queryKeys = {
     seatMap: (tripId: number) => ['counter', 'seat-map', tripId] as const,
     quote: (tripId: number, seats: string[]) => ['counter', 'quote', tripId, seats] as const,
   },
+  payroll: {
+    all: ['payroll'] as const,
+    shifts: (filters: { thang: number; nam: number; ma_vai_tro?: number }) =>
+      ['payroll', 'shifts', filters] as const,
+    salaries: (filters: { thang: number; nam: number; ma_vai_tro?: number }) =>
+      ['payroll', 'salaries', filters] as const,
+    configs: (filters: { thang: number; nam: number; ma_vai_tro?: number }) =>
+      ['payroll', 'configs', filters] as const,
+  },
   statistics: {
     revenue: (filters: RevenueTimeFilters) => ['statistics', 'revenue', filters] as const,
     byRoute: (filters: RevenueFilters) => ['statistics', 'by-route', filters] as const,
     byBranch: (filters: RevenueFilters) => ['statistics', 'by-branch', filters] as const,
+    finance: (filters: RevenueTimeFilters) => ['statistics', 'finance', filters] as const,
   },
 };

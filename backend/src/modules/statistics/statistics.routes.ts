@@ -33,6 +33,7 @@ export function createStatisticsRouter(
     ...validate(statisticsQueryValidators),
     controller.revenueByBranch,
   );
+  router.get('/finance', ...validate(statisticsQueryValidators), controller.finance);
 
   return router;
 }

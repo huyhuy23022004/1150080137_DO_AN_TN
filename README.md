@@ -1,0 +1,166 @@
+# Mikey Bus System
+
+Hệ thống quản lý và đặt vé xe khách trực tuyến gồm backend API, Web Admin và ứng dụng di động cho hành khách/tài xế.
+
+## Thành phần
+
+| Thư mục           | Mô tả                                                             | Cổng mặc định   |
+| ----------------- | ----------------------------------------------------------------- | --------------- |
+| `backend/`        | REST API, Socket.IO, MySQL, Redis, VNPAY, QR, báo cáo, bảng lương | `3000`          |
+| `frontend-admin/` | Web quản trị cho ADMIN/QLCN/ĐIỀU HÀNH/NVPV                        | `5174`          |
+| `mobile-app/`     | Expo/React Native cho `KHACH_HANG` và `TAI_XE`                    | Expo Dev Server |
+| `docs/`           | Kiến trúc, kế hoạch frontend/mobile, hướng dẫn Android            | —               |
+
+## Công nghệ
+
+- Backend: Node.js 20+, TypeScript, Express 5, MySQL 8, Redis 7, `mysql2/promise`, JWT, `qrcode`, `exceljs`.
+- Web Admin: React 18, Vite 7, Ant Design 5, TanStack Query, Zustand, Socket.IO client, Recharts.
+- Mobile: Expo SDK 58, React Native, TypeScript strict, React Navigation, Redux Toolkit, Axios, `expo-camera`, WebView.
+- Hạ tầng local: MySQL, Redis, Docker Compose (tùy chọn).
+
+## Chạy nhanh
+
+### 1. Backend
+
+```powershell
+cd backend
+npm install
+Copy-Item .env.example .env
+npm run db:setup
+npm run dev
+```
+
+Cấu hình tối thiểu trong `backend/.env`:
+
+```dotenv
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=futa
+DB_PASSWORD=futa_dev_password
+DB_NAME=quan_ly_ve_xe
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+ADMIN_PHONE=0900000000
+ADMIN_PASSWORD=Admin@123456
+SEED_DEMO_DATA=true
+```
+
+Kiểm tra: `http://localhost:3000/livez` và `http://localhost:3000/healthz`.
+
+### 2. Web Admin
+
+```powershell
+cd frontend-admin
+npm install
+```
+
+Tạo `frontend-admin/.env.local`:
+
+```dotenv
+VITE_API_BASE_URL=http://localhost:3000/api/v1
+VITE_SOCKET_URL=http://localhost:3000
+VITE_SOCKET_PATH=/socket.io
+VITE_APP_NAME=Mikey Bus Admin
+```
+
+```powershell
+npm run dev
+```
+
+Mở `http://localhost:5174`. Backend cần `CORS_ORIGINS` và `SOCKET_CORS_ORIGINS` chứa origin này.
+
+### 3. Mobile
+
+```powershell
+cd mobile-app
+npm install
+Copy-Item .env.example .env
+npm start
+```
+
+- Android Emulator: `EXPO_PUBLIC_API_BASE_URL=http://10.0.2.2:3000/api/v1`.
+- Thiết bị thật: dùng IP LAN máy chạy backend; môi trường hiện tại là `192.168.1.28`.
+- Chi tiết: [`docs/ANDROID_RUN_GUIDE.md`](docs/ANDROID_RUN_GUIDE.md).
+
+## Tài khoản demo
+
+Mật khẩu chung: `Admin@123456`.
+
+| Số điện thoại | Vai trò              | Ghi chú           |
+| ------------- | -------------------- | ----------------- |
+| `0900000000`  | `QUAN_TRI_VIEN`      | Quản trị hệ thống |
+| `0901000008`  | `QUAN_TRI_VIEN`      | Quản trị hệ thống |
+| `0901000003`  | `QUAN_LY_CHI_NHANH`  | PV_MIEN_TAY       |
+| `0901000004`  | `NHAN_VIEN_PHONG_VE` | PV_MIEN_TAY       |
+| `0901000005`  | `NHAN_VIEN_PHONG_VE` | PV_LE_HONG_PHONG  |
+| `0901000006`  | `DIEU_HANH`          | PV_MIEN_TAY       |
+| `0901000001`  | `TAI_XE`             | Mobile tài xế     |
+| `0901000002`  | `TAI_XE`             | Mobile tài xế     |
+| `0901000007`  | `KHACH_HANG`         | Mobile hành khách |
+
+Chỉ dùng tài khoản demo cho môi trường local; đổi mật khẩu và secret trước khi triển khai thật.
+
+## Chức năng chính
+
+- Khai thác tuyến `TP. Hồ Chí Minh` ↔ các tỉnh trong danh sách hỗ trợ; validate một đầu bắt buộc là hub.
+- Tìm chuyến, sơ đồ ghế hai tầng realtime, giữ/nhả ghế qua Socket.IO.
+- Đặt vé, thanh toán tiền mặt tại quầy hoặc VNPAY Sandbox.
+- QR vé, soát vé bằng `ma_qr`/`ma_ve`, tài xế xác nhận khách lên xe.
+- Hủy vé/hoàn tiền, giải phóng ghế, lưu lý do/thời gian/người hoàn.
+- Hủy chuyến tự động sau 30 phút hoặc thủ công kèm lý do.
+- Thống kê doanh thu ngày/tháng/năm, doanh thu gộp/hoàn/thuần, báo cáo tài chính.
+- Xuất Excel báo cáo, danh sách chuyến và bảng lương.
+- Ca làm việc, cấu hình lương, tính lương, điều chỉnh, chi trả/khóa bảng lương.
+- RBAC 6 vai trò, phân quyền theo chi nhánh, refresh token rotation.
+
+## Cơ sở dữ liệu
+
+- 16 bảng nghiệp vụ.
+- Migration: `backend/database/migrations/001_init.sql` → `005_payroll_config.sql`.
+- Seed: `backend/database/seeds/001_base_data.sql`.
+- Chạy lại: `npm run db:migrate`, `npm run db:seed` hoặc `npm run db:setup`.
+
+## Kiểm thử
+
+```powershell
+cd backend
+npm run typecheck
+npm run lint
+npm test
+npm run build
+
+cd ../frontend-admin
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+npm run build
+
+cd ../mobile-app
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+npx expo-doctor
+```
+
+Hiện trạng: backend **190 test / 31 file**, frontend-admin **42 test / 12 file**, mobile **59 test / 13 suite**.
+
+## Lưu ý cấu hình
+
+- Không commit `.env` hoặc secret.
+- Backend lưu thời gian UTC; UI hiển thị GMT+7.
+- Tiền và BIGINT truyền dạng string để tránh mất chính xác.
+- VNPAY sandbox cấu hình qua `VNP_TMN_CODE`, `VNP_HASH_SECRET`, `VNP_RETURN_URL`, `VNP_IPN_URL`.
+- Với test local trên điện thoại thật, return URL phải dùng IP LAN; VNPAY bên ngoài không gọi được IPN LAN nên mobile xác nhận qua return + polling trạng thái đơn.
+- `DB_USER`/`DB_PASSWORD` local mặc định vẫn là `futa` dù thương hiệu hiển thị là Mikey Bus.
+
+## Tài liệu
+
+- [`docs/ARCHITECTURE_PLAN.md`](docs/ARCHITECTURE_PLAN.md)
+- [`docs/FRONTEND_ADMIN_PLAN.md`](docs/FRONTEND_ADMIN_PLAN.md)
+- [`docs/MOBILE_APP_PLAN.md`](docs/MOBILE_APP_PLAN.md)
+- [`docs/ANDROID_RUN_GUIDE.md`](docs/ANDROID_RUN_GUIDE.md)
+- [`backend/README.md`](backend/README.md)
+- [`frontend-admin/README.md`](frontend-admin/README.md)
+- [`mobile-app/README.md`](mobile-app/README.md)

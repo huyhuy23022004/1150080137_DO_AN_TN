@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { RevenueBranchItem, RevenueRouteItem, RevenueTimeItem } from '@/types/statistics';
-import { toAmount, toBranchChartData, toRouteChartData, toTimeChartData } from './chart-data';
+import type {
+  FinanceTimeItem,
+  RevenueBranchItem,
+  RevenueRouteItem,
+  RevenueTimeItem,
+} from '@/types/statistics';
+import {
+  toAmount,
+  toBranchChartData,
+  toFinanceChartData,
+  toRouteChartData,
+  toTimeChartData,
+} from './chart-data';
 
 describe('dashboard chart data', () => {
   it('parses bigint money strings', () => {
@@ -13,6 +24,9 @@ describe('dashboard chart data', () => {
       {
         ky: '2026-10-21',
         tong_doanh_thu: '500000',
+        doanh_thu_gop: '550000',
+        tien_hoan: '50000',
+        doanh_thu_thuan: '500000',
         so_don: 2,
         so_ve: 3,
         so_ve_da_soat: 1,
@@ -20,7 +34,14 @@ describe('dashboard chart data', () => {
     ];
 
     expect(toTimeChartData(items, 'day')).toEqual([
-      { label: '21/10', doanh_thu: 500_000, so_don: 2, so_ve: 3 },
+      {
+        label: '21/10',
+        doanh_thu: 500_000,
+        doanh_thu_gop: 550_000,
+        tien_hoan: 50_000,
+        so_don: 2,
+        so_ve: 3,
+      },
     ]);
     expect(toTimeChartData(items, 'month')[0]?.label).toBe('10/2026');
   });
@@ -32,6 +53,9 @@ describe('dashboard chart data', () => {
       tinh_di: 'A',
       tinh_den: 'B',
       tong_doanh_thu: String((index + 1) * 100_000),
+      doanh_thu_gop: String((index + 1) * 100_000),
+      tien_hoan: '0',
+      doanh_thu_thuan: String((index + 1) * 100_000),
       so_don: 1,
       so_ve: 1,
       so_ve_da_soat: 0,
@@ -48,6 +72,9 @@ describe('dashboard chart data', () => {
         ma_chi_nhanh: null,
         ten_chi_nhanh: '',
         tong_doanh_thu: '0',
+        doanh_thu_gop: '0',
+        tien_hoan: '0',
+        doanh_thu_thuan: '0',
         so_don: 0,
         so_ve: 0,
         so_ve_da_soat: 0,
@@ -55,5 +82,36 @@ describe('dashboard chart data', () => {
     ];
 
     expect(toBranchChartData(items)[0]?.name).toBe('Không xác định');
+  });
+
+  it('formats yearly labels and finance chart values', () => {
+    const items: FinanceTimeItem[] = [
+      {
+        ky: '2026',
+        doanh_thu_gop: '1000000',
+        tien_hoan: '100000',
+        doanh_thu_thuan: '900000',
+        quy_luong: '300000',
+        chi_phi_van_hanh: '90000',
+        loi_nhuan_truoc_thue: '510000',
+        thue_tndn: '102000',
+        loi_nhuan_sau_thue: '408000',
+        thu_nhap_chiu_thue: '300000',
+        thue_tncn: '20000',
+      },
+    ];
+
+    expect(toTimeChartData([], 'year')).toEqual([]);
+    expect(toFinanceChartData(items, 'year')).toEqual([
+      {
+        label: '2026',
+        doanh_thu_thuan: 900_000,
+        quy_luong: 300_000,
+        chi_phi_van_hanh: 90_000,
+        loi_nhuan_truoc_thue: 510_000,
+        thue_tndn: 102_000,
+        loi_nhuan_sau_thue: 408_000,
+      },
+    ]);
   });
 });

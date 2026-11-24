@@ -27,6 +27,9 @@ function baseTrip(overrides: Partial<TripRecord> = {}): TripRecord {
     thoi_gian_den_du_kien: '2026-10-22T07:30:00.000Z',
     gia_ve_co_ban: '320000.00',
     trang_thai: 'SAP_CHAY',
+    ly_do_huy: null,
+    thoi_gian_huy: null,
+    doanh_thu: '0.00',
     so_ghe_da_dat: 0,
     so_ghe_dang_giu: 0,
     so_ghe_trong: 34,
@@ -38,6 +41,8 @@ function createRepository(overrides: Partial<TripRepositoryPort> = {}): TripRepo
   const repository: TripRepositoryPort = {
     search: vi.fn(async () => ({ items: [], total: 0 })),
     list: vi.fn(async () => ({ items: [], total: 0 })),
+    listForExport: vi.fn(async () => []),
+    findExpiredSapChayTrips: vi.fn(async () => []),
     findById: vi.fn(async () => baseTrip()),
     lockTripRow: vi.fn(async () => baseTrip()),
     findRouteById: vi.fn(async () => null),
@@ -71,6 +76,11 @@ function createRepository(overrides: Partial<TripRepositoryPort> = {}): TripRepo
     create: vi.fn(async () => 10),
     update: vi.fn(async () => undefined),
     updateStatus: vi.fn(async () => undefined),
+    cancelTrip: vi.fn(async (id: number) => ({
+      ma_chuyen: id,
+      danh_sach_ghe: [],
+      so_ve_da_thanh_toan: 0,
+    })),
     delete: vi.fn(async () => true),
     countTickets: vi.fn(async () => 0),
     findBookedSeatCodes: vi.fn(async () => new Set<string>()),
@@ -214,6 +224,48 @@ describe('TripService', () => {
       code: 'VALIDATION_ERROR',
     });
     expect(repository.list).not.toHaveBeenCalled();
+  });
+
+  it('cancels a trip with the provided reason and actor', async () => {
+    const repository = createRepository({
+      findById: vi.fn(async () =>
+        baseTrip({ trang_thai: 'HUY', ly_do_huy: 'Khách đông, hủy chuyến' }),
+      ),
+    });
+    const service = new TripService(repository);
+
+    const result = await service.cancel(
+      10,
+      'Khách đông, hủy chuyến',
+      { all: true, ma_chi_nhanh: null },
+      '1',
+    );
+
+    expect(result.trang_thai).toBe('HUY');
+    expect(repository.cancelTrip).toHaveBeenCalledWith(
+      10,
+      'Khách đông, hủy chuyến',
+      '1',
+      expect.anything(),
+    );
+  });
+
+  it('auto-cancels expired trips with the standard reason', async () => {
+    const repository = createRepository({
+      findExpiredSapChayTrips: vi.fn(async () => [baseTrip()]),
+      findById: vi.fn(async () => baseTrip({ trang_thai: 'HUY' })),
+    });
+    const service = new TripService(repository);
+
+    const cancelled = await service.autoCancelExpiredTrips();
+
+    expect(cancelled).toEqual([10]);
+    expect(repository.cancelTrip).toHaveBeenCalledWith(
+      10,
+      'Tự động hủy do quá giờ xuất bến mà chuyến xe không khởi hành',
+      null,
+      expect.anything(),
+    );
   });
 
   it('marks booked and held seats in the public seat map', async () => {

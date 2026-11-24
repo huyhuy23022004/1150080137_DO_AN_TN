@@ -12,6 +12,8 @@ import { BookingService } from './modules/bookings/bookings.service';
 import { RedisBookingIdempotencyStore } from './modules/bookings/booking-idempotency.store';
 import { PaymentRepository } from './modules/payments/payments.repository';
 import { PaymentService } from './modules/payments/payments.service';
+import { PayrollRepository } from './modules/payroll/payroll.repository';
+import { PayrollService } from './modules/payroll/payroll.service';
 import { StatisticsRepository } from './modules/statistics/statistics.repository';
 import { StatisticsService } from './modules/statistics/statistics.service';
 import { TicketRepository } from './modules/tickets/tickets.repository';
@@ -108,3 +110,6 @@ export const ticketService = new TicketService({ repository: ticketRepository })
 
 export const statisticsRepository = new StatisticsRepository();
 export const statisticsService = new StatisticsService({ repository: statisticsRepository });
+
+export const payrollRepository = new PayrollRepository();
+export const payrollService = new PayrollService({ repository: payrollRepository });

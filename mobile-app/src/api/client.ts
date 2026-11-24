@@ -10,7 +10,7 @@ import type { ApiEnvelope } from '../types/api';
 import type { AuthPayload } from '../types/auth';
 import { normalizeApiError } from './errors';
 
-export const REFRESH_COOKIE_NAME = 'futa_refresh_token';
+export const REFRESH_COOKIE_NAME = 'mikey_refresh_token';
 
 interface RetryConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;

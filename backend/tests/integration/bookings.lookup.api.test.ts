@@ -32,7 +32,7 @@ const CUSTOMER: AuthUserRecord = {
 
 const ITEM: BookingListItem = {
   ma_don_ve: '100',
-  ma_dinh_danh_don: 'FUTA261021000123',
+  ma_dinh_danh_don: 'MIKEY261021000123',
   ma_khach_hang: null,
   ho_ten_khach: 'Lê Văn Khách',
   so_dien_thoai_khach: '0909999999',
@@ -80,7 +80,7 @@ describe('Bookings lookup API', () => {
       })),
       getByCode: vi.fn(async () => ({
         ma_don_ve: '100',
-        ma_dinh_danh_don: 'FUTA261021000123',
+        ma_dinh_danh_don: 'MIKEY261021000123',
       })),
     };
     app = createApp({
@@ -98,7 +98,7 @@ describe('Bookings lookup API', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.data).toHaveLength(1);
-    expect(response.body.data[0].ma_dinh_danh_don).toBe('FUTA261021000123');
+    expect(response.body.data[0].ma_dinh_danh_don).toBe('MIKEY261021000123');
     expect(response.body.meta).toEqual({ page: 1, limit: 20, total: 1, total_pages: 1 });
     expect(service.list).toHaveBeenCalledWith(
       expect.objectContaining({ ma_chi_nhanh: '1', page: '1', limit: '20' }),
@@ -108,13 +108,13 @@ describe('Bookings lookup API', () => {
 
   it('định tuyến by-code trước route id và trả chi tiết đơn', async () => {
     const response = await request(app)
-      .get('/api/v1/bookings/by-code/FUTA261021000123')
+      .get('/api/v1/bookings/by-code/MIKEY261021000123')
       .set('Authorization', bearer(context));
 
     expect(response.status).toBe(200);
-    expect(response.body.data.don_dat_ve.ma_dinh_danh_don).toBe('FUTA261021000123');
+    expect(response.body.data.don_dat_ve.ma_dinh_danh_don).toBe('MIKEY261021000123');
     expect(service.getByCode).toHaveBeenCalledWith(
-      'FUTA261021000123',
+      'MIKEY261021000123',
       expect.objectContaining({ ten_vai_tro: 'QUAN_TRI_VIEN' }),
     );
   });

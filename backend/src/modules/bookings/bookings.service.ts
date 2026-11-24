@@ -17,6 +17,7 @@ import { HTTP_STATUS } from '../../common/http-status';
 import { withTransaction } from '../../db/transaction';
 import { toDatabaseDateTime, vietnamDayRange } from '../../utils/datetime';
 import { createTicketQrToken } from '../../utils/qr-token';
+import { calculateSeatPrice } from '../../utils/ticket-pricing';
 import { buildPaginationMeta, resolvePagination } from '../../utils/pagination';
 import { publishSeatBooked, publishSeatReleased } from '../../realtime/events';
 import type {
@@ -36,6 +37,7 @@ import type {
   BookingTripInfo,
   CreateBookingInput,
   ExpiredBookingOrder,
+  RefundBookingInput,
 } from './bookings.types';
 import { scopedIdempotencyKey } from './booking-idempotency.store';
 import type { OrderCodeGeneratorPort } from '../../utils/code-generator';
@@ -144,12 +146,12 @@ export class BookingService {
       return {
         ky_hieu_ghe: code,
         loai_cho: seat.loai_cho,
-        gia_ve: trip.gia_ve_co_ban,
+        gia_ve: calculateSeatPrice(trip.gia_ve_co_ban, seat.loai_cho),
         trang_thai: status as 'TRONG' | 'DANG_GIU' | 'DA_DAT',
       };
     });
 
-    const total = new Decimal(trip.gia_ve_co_ban).mul(seatCodes.length).toFixed(2);
+    const total = items.reduce((sum, item) => sum.plus(item.gia_ve), new Decimal(0)).toFixed(2);
 
     return {
       ma_chuyen: tripId,
@@ -260,7 +262,27 @@ export class BookingService {
           );
         }
 
-        const total = new Decimal(trip.gia_ve_co_ban).mul(seats.length).toFixed(2);
+        const ticketDrafts = seats.map((seatCode) => {
+          const seat = seatRows.find((item) => item.ky_hieu_ghe === seatCode);
+          if (!seat) {
+            throw new Error(`Missing seat ${seatCode} while creating tickets`);
+          }
+
+          return {
+            ma_chuyen: tripId,
+            ma_ghe: seat.ma_ghe,
+            ky_hieu_ghe: seat.ky_hieu_ghe,
+            gia_ve: calculateSeatPrice(trip.gia_ve_co_ban, seat.loai_cho),
+            ma_qr_kiem_tra: createTicketQrToken({
+              ma_chuyen: tripId,
+              ky_hieu_ghe: seat.ky_hieu_ghe,
+            }),
+            trang_thai_ve: CHI_TIET_VE_STATUS.HIEU_LUC,
+          };
+        });
+        const total = ticketDrafts
+          .reduce((sum, ticket) => sum.plus(ticket.gia_ve), new Decimal(0))
+          .toFixed(2);
         const orderId = await this.dependencies.repository.createOrder(
           {
             ma_dinh_danh_don: orderCode,
@@ -279,25 +301,7 @@ export class BookingService {
         );
 
         await this.dependencies.repository.createTickets(
-          seats.map((seatCode) => {
-            const seat = seatRows.find((item) => item.ky_hieu_ghe === seatCode);
-            if (!seat) {
-              throw new Error(`Missing seat ${seatCode} while creating tickets`);
-            }
-
-            return {
-              ma_don_ve: orderId,
-              ma_chuyen: tripId,
-              ma_ghe: seat.ma_ghe,
-              ky_hieu_ghe: seat.ky_hieu_ghe,
-              gia_ve: trip.gia_ve_co_ban,
-              ma_qr_kiem_tra: createTicketQrToken({
-                ma_chuyen: tripId,
-                ky_hieu_ghe: seat.ky_hieu_ghe,
-              }),
-              trang_thai_ve: CHI_TIET_VE_STATUS.HIEU_LUC,
-            };
-          }),
+          ticketDrafts.map((ticket) => ({ ...ticket, ma_don_ve: orderId })),
           connection,
         );
 
@@ -422,6 +426,136 @@ export class BookingService {
       'CANCELLED',
     );
     return this.withExpiry(cancelled);
+  }
+
+  public async refund(
+    id: string,
+    input: RefundBookingInput,
+    actor: BookingActor,
+  ): Promise<BookingResult> {
+    const reason = this.normalizeRefundReason(input.ly_do);
+    const requestedTicketIds = this.normalizeRefundTicketIds(input.danh_sach_ma_ve);
+    const requestedAmount = this.parseRefundAmount(input.so_tien_hoan);
+
+    let released: { ma_chuyen: number; danh_sach_ghe: string[] } | null = null;
+
+    const refunded = await withTransaction(async (connection) => {
+      const order = await this.dependencies.repository.lockOrder(id, connection);
+      if (!order) {
+        throw notFoundError();
+      }
+
+      this.ensureOrderAccess(order, actor);
+
+      if (order.trang_thai_don !== DON_DAT_VE_STATUS.DA_THANH_TOAN) {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.BOOKING_INVALID_STATUS,
+          'Chỉ có thể hoàn tiền cho đơn đã thanh toán',
+        );
+      }
+
+      const activeTickets = order.chi_tiet_ve.filter(
+        (ticket) => ticket.trang_thai_ve === CHI_TIET_VE_STATUS.HIEU_LUC,
+      );
+
+      if (activeTickets.length === 0) {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.BOOKING_INVALID_STATUS,
+          'Đơn đặt vé không còn vé hợp lệ để hoàn tiền',
+        );
+      }
+
+      const targetTickets = requestedTicketIds
+        ? activeTickets.filter((ticket) => requestedTicketIds.includes(ticket.ma_ve))
+        : activeTickets;
+
+      if (targetTickets.length === 0) {
+        throw validationError('Không tìm thấy vé hợp lệ để hoàn tiền');
+      }
+
+      if (requestedTicketIds && targetTickets.length !== requestedTicketIds.length) {
+        throw validationError('Một số vé không thuộc đơn hoặc đã được hoàn trước đó');
+      }
+
+      if (targetTickets.some((ticket) => ticket.trang_thai_soat_ve === 'DA_LEN_XE')) {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.BOOKING_INVALID_STATUS,
+          'Vé đã soát không thể hoàn tiền',
+        );
+      }
+
+      if (actor.ten_vai_tro === ROLES.KHACH_HANG) {
+        const firstTicket = targetTickets[0];
+        const trip = firstTicket
+          ? await this.dependencies.repository.findTripForBooking(firstTicket.ma_chuyen, connection)
+          : null;
+        const departure = trip ? new Date(trip.thoi_gian_xuat_ben).getTime() : Number.NaN;
+
+        if (
+          !trip ||
+          trip.trang_thai !== 'SAP_CHAY' ||
+          Number.isNaN(departure) ||
+          departure <= this.now().getTime()
+        ) {
+          throw new AppError(
+            HTTP_STATUS.CONFLICT,
+            ERROR_CODES.BOOKING_INVALID_STATUS,
+            'Chỉ có thể hoàn tiền khi chuyến xe chưa khởi hành',
+          );
+        }
+      }
+
+      const ticketTotal = targetTickets.reduce(
+        (sum, ticket) => sum.plus(ticket.gia_ve),
+        new Decimal(0),
+      );
+      const refundAmount = requestedAmount ?? ticketTotal;
+
+      if (!refundAmount.isFinite() || refundAmount.lte(0)) {
+        throw validationError('Số tiền hoàn phải lớn hơn 0');
+      }
+
+      if (refundAmount.gt(ticketTotal)) {
+        throw validationError('Số tiền hoàn không được vượt quá giá trị các vé đã chọn');
+      }
+
+      await this.dependencies.repository.refundTickets(
+        {
+          ma_don_ve: order.ma_don_ve,
+          danh_sach_ma_ve: targetTickets.map((ticket) => ticket.ma_ve),
+          so_tien_hoan: refundAmount.toFixed(2),
+          ly_do: reason,
+          nguoi_hoan: actor.ma_nguoi_dung,
+          huy_don: targetTickets.length === activeTickets.length,
+        },
+        connection,
+      );
+
+      const updated = await this.dependencies.repository.findOrderById(id, connection);
+      if (!updated) {
+        throw new Error('Booking was refunded but could not be reloaded');
+      }
+
+      const firstTicket = targetTickets[0];
+      if (firstTicket) {
+        released = {
+          ma_chuyen: firstTicket.ma_chuyen,
+          danh_sach_ghe: targetTickets.map((ticket) => ticket.ky_hieu_ghe),
+        };
+      }
+
+      return updated;
+    });
+
+    const refundEvent = released as { ma_chuyen: number; danh_sach_ghe: string[] } | null;
+    if (refundEvent) {
+      publishSeatReleased({ ...refundEvent, reason: 'REFUND' });
+    }
+
+    return this.withExpiry(refunded);
   }
 
   public async confirmCash(id: string, actor: BookingActor): Promise<BookingResult> {
@@ -853,6 +987,45 @@ export class BookingService {
         ERROR_CODES.FORBIDDEN,
         'Bạn không có quyền truy cập đơn đặt vé của chi nhánh khác',
       );
+    }
+  }
+
+  private normalizeRefundReason(value: string): string {
+    const reason = String(value ?? '').trim();
+    if (reason.length < 5 || reason.length > 500) {
+      throw validationError('Lý do hoàn tiền phải có từ 5 đến 500 ký tự');
+    }
+
+    return reason;
+  }
+
+  private normalizeRefundTicketIds(values: string[] | undefined): string[] | null {
+    if (values === undefined) {
+      return null;
+    }
+
+    if (!Array.isArray(values) || values.length === 0 || values.length > 20) {
+      throw validationError('Danh sách vé hoàn tiền không hợp lệ');
+    }
+
+    const ids = Array.from(new Set(values.map((value) => String(value).trim())));
+    if (ids.some((id) => !/^[0-9]{1,20}$/.test(id))) {
+      throw validationError('Danh sách vé hoàn tiền không hợp lệ');
+    }
+
+    return ids;
+  }
+
+  private parseRefundAmount(value: number | string | undefined): Decimal | null {
+    if (value === undefined || value === null || value === '') {
+      return null;
+    }
+
+    try {
+      const amount = new Decimal(value);
+      return amount.isFinite() ? amount : null;
+    } catch {
+      throw validationError('Số tiền hoàn không hợp lệ');
     }
   }
 

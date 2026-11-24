@@ -20,7 +20,7 @@ export const env = {
   apiBaseUrl,
   socketUrl: trimTrailingSlash(process.env.EXPO_PUBLIC_SOCKET_URL ?? defaultSocketUrl),
   socketPath: ensureLeadingSlash(process.env.EXPO_PUBLIC_SOCKET_PATH ?? '/socket.io'),
-  appName: process.env.EXPO_PUBLIC_APP_NAME ?? 'FUTA Bus',
+  appName: process.env.EXPO_PUBLIC_APP_NAME ?? 'Mikey Bus',
   vnpayReturnPath: ensureLeadingSlash(
     process.env.EXPO_PUBLIC_VNPAY_RETURN_PATH ?? '/payments/vnpay/return',
   ),

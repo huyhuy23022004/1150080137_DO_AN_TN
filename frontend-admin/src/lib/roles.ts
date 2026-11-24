@@ -42,9 +42,9 @@ export const BRANCH_MANAGER_ASSIGNABLE_ROLES = [
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
 export const ROLE_LABELS: Record<RoleName, string> = {
-  QUAN_TRI_VIEN: 'Quản trị viên',
-  QUAN_LY_CHI_NHANH: 'Quản lý chi nhánh',
-  NHAN_VIEN_PHONG_VE: 'Nhân viên phòng vé',
+  QUAN_TRI_VIEN: 'Quản trị',
+  QUAN_LY_CHI_NHANH: 'QL chi nhánh',
+  NHAN_VIEN_PHONG_VE: 'NV phòng vé',
   DIEU_HANH: 'Điều hành',
   TAI_XE: 'Tài xế',
   KHACH_HANG: 'Khách hàng',

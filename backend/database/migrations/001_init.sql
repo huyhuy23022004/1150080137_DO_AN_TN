@@ -1,6 +1,6 @@
 -- =============================================================================
 -- 001_init.sql
--- Khởi tạo 13 bảng gốc cho hệ thống đặt vé xe FUTA Bus.
+-- Khởi tạo 13 bảng gốc cho hệ thống đặt vé xe Mikey Bus.
 -- Nguồn: database/schema.sql (đã tách phần DDL, không bao gồm seed).
 -- =============================================================================
 
@@ -117,7 +117,7 @@ CREATE TABLE `chuyen_xe` (
 
 CREATE TABLE `don_dat_ve` (
     `ma_don_ve` BIGINT AUTO_INCREMENT PRIMARY KEY,
-    `ma_dinh_danh_don` VARCHAR(30) NOT NULL UNIQUE COMMENT 'Mã hóa đơn hiển thị (Ví dụ: FUTA26081001)',
+    `ma_dinh_danh_don` VARCHAR(30) NOT NULL UNIQUE COMMENT 'Mã hóa đơn hiển thị (Ví dụ: MIKEY26081001)',
     `ma_khach_hang` BIGINT NULL COMMENT 'Khóa ngoại nếu khách có tài khoản',
     `ho_ten_khach` VARCHAR(100) NOT NULL,
     `so_dien_thoai_khach` VARCHAR(15) NOT NULL,

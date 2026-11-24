@@ -1,5 +1,6 @@
 import {
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
   PlayCircleOutlined,
   PlusOutlined,
@@ -15,11 +16,14 @@ import {
   Dropdown,
   Empty,
   Form,
+  Input,
   InputNumber,
   Modal,
   Select,
   Space,
   Table,
+  Tag,
+  Tooltip,
   Typography,
   type MenuProps,
   type TableColumnsType,
@@ -32,10 +36,14 @@ import { QueryErrorAlert } from '@/components/common/QueryErrorAlert';
 import { TableToolbar } from '@/components/common/TableToolbar';
 import { TripStatusTag } from '@/components/common/StatusTag';
 import { useAuthStore } from '@/features/auth/auth.store';
+import { tripsApi } from '@/api/endpoints/trips';
 import { useRouteOptions } from '@/features/routes/hooks';
+import { downloadBlob } from '@/lib/download';
 import { formatCurrency, formatDateTime, formatNumber } from '@/lib/format';
+import { calculateSeatPrice, calculateTicketPrices } from '@/lib/ticket-pricing';
 import type { Trip, TripInput, TripStatus } from '@/types/trip';
 import {
+  useCancelTrip,
   useChangeTripStatus,
   useCreateTrip,
   useDeleteTrip,
@@ -84,27 +92,59 @@ export function TripsPage() {
   const { message, modal } = App.useApp();
   const user = useAuthStore((state) => state.user);
   const [form] = Form.useForm<TripFormValues>();
+  const basePrice = Form.useWatch('gia_ve_co_ban', form);
+  const ticketPrices = calculateTicketPrices(basePrice);
   const [routeFilter, setRouteFilter] = useState<number | undefined>();
   const [statusFilter, setStatusFilter] = useState<TripStatus | undefined>();
+  const [timeMode, setTimeMode] = useState<'all' | 'day' | 'month' | 'year' | 'range'>('all');
+  const [filterDate, setFilterDate] = useState<Dayjs>(dayjs());
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 20 });
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Trip | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [cancelTrip, setCancelTrip] = useState<Trip | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+
+  const dateFilters = useMemo(() => {
+    if (timeMode === 'day') {
+      const date = filterDate.format('YYYY-MM-DD');
+      return { tu_ngay: date, den_ngay: date };
+    }
+
+    if (timeMode === 'month') {
+      return {
+        tu_ngay: filterDate.startOf('month').format('YYYY-MM-DD'),
+        den_ngay: filterDate.endOf('month').format('YYYY-MM-DD'),
+      };
+    }
+
+    if (timeMode === 'year') {
+      return {
+        tu_ngay: filterDate.startOf('year').format('YYYY-MM-DD'),
+        den_ngay: filterDate.endOf('year').format('YYYY-MM-DD'),
+      };
+    }
+
+    if (timeMode === 'range' && dateRange) {
+      return {
+        tu_ngay: dateRange[0].format('YYYY-MM-DD'),
+        den_ngay: dateRange[1].format('YYYY-MM-DD'),
+      };
+    }
+
+    return {};
+  }, [dateRange, filterDate, timeMode]);
 
   const filters = useMemo(
     () => ({
       ...(routeFilter ? { ma_tuyen: routeFilter } : {}),
       ...(statusFilter ? { trang_thai: statusFilter } : {}),
-      ...(dateRange
-        ? {
-            tu_ngay: dateRange[0].format('YYYY-MM-DD'),
-            den_ngay: dateRange[1].format('YYYY-MM-DD'),
-          }
-        : {}),
+      ...dateFilters,
       page: pagination.page,
       limit: pagination.limit,
     }),
-    [dateRange, pagination, routeFilter, statusFilter],
+    [dateFilters, pagination, routeFilter, statusFilter],
   );
 
   const tripsQuery = useTrips(filters);
@@ -114,6 +154,7 @@ export function TripsPage() {
   const createMutation = useCreateTrip();
   const updateMutation = useUpdateTrip();
   const statusMutation = useChangeTripStatus();
+  const cancelMutation = useCancelTrip();
   const deleteMutation = useDeleteTrip();
   const submitting = createMutation.isPending || updateMutation.isPending;
 
@@ -246,6 +287,55 @@ export function TripsPage() {
     }
   }
 
+  function openCancelModal(record: Trip): void {
+    setCancelTrip(record);
+    setCancelReason('');
+  }
+
+  async function handleCancelTrip(): Promise<void> {
+    if (!cancelTrip) {
+      return;
+    }
+
+    try {
+      await cancelMutation.mutateAsync({
+        id: cancelTrip.ma_chuyen,
+        reason: cancelReason.trim() || 'Quản trị viên hủy chuyến',
+      });
+      message.success('Đã hủy chuyến xe');
+      setCancelTrip(null);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Hủy chuyến thất bại');
+    }
+  }
+
+  async function handleExportExcel(): Promise<void> {
+    setExporting(true);
+    try {
+      const file = await tripsApi.exportExcel({
+        periodType: timeMode,
+        ...(timeMode === 'day' ? { date: filterDate.format('YYYY-MM-DD') } : {}),
+        ...(timeMode === 'month' || timeMode === 'year'
+          ? { month: filterDate.month() + 1, year: filterDate.year() }
+          : {}),
+        ...(timeMode === 'range' && dateRange
+          ? {
+              from: dateRange[0].format('YYYY-MM-DD'),
+              to: dateRange[1].format('YYYY-MM-DD'),
+            }
+          : {}),
+        ...(routeFilter ? { routeId: routeFilter } : {}),
+        ...(statusFilter ? { status: statusFilter } : {}),
+      });
+      downloadBlob(file.blob, file.filename);
+      message.success('Đã xuất Excel lịch sử chuyến xe');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Xuất Excel thất bại');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   function actionsFor(record: Trip): MenuProps['items'] {
     const items: MenuProps['items'] = [];
 
@@ -299,7 +389,7 @@ export function TripsPage() {
     } else if (key === 'complete') {
       void changeStatus(record, 'HOAN_THANH');
     } else if (key === 'cancel') {
-      void changeStatus(record, 'HUY');
+      openCancelModal(record);
     } else if (key === 'delete') {
       void handleDelete(record);
     }
@@ -371,15 +461,32 @@ export function TripsPage() {
       title: 'Giá vé',
       dataIndex: 'gia_ve_co_ban',
       key: 'gia_ve_co_ban',
-      width: 140,
-      render: (value: string) => formatCurrency(value),
+      width: 190,
+      render: (value: string) => (
+        <div>
+          <div>Thường: {formatCurrency(value)}</div>
+          <div className="table-subtext">
+            VIP: {formatCurrency(calculateSeatPrice(value, 'VIP'))}
+          </div>
+        </div>
+      ),
     },
     {
       title: 'Trạng thái',
-      dataIndex: 'trang_thai',
       key: 'trang_thai',
-      width: 130,
-      render: (value: TripStatus) => <TripStatusTag status={value} />,
+      width: 200,
+      render: (_value, record) => (
+        <div>
+          <TripStatusTag status={record.trang_thai} />
+          {record.trang_thai === 'HUY' && record.ly_do_huy ? (
+            <Tooltip title={record.ly_do_huy}>
+              <div className="table-subtext" style={{ marginTop: 4 }}>
+                {record.ly_do_huy}
+              </div>
+            </Tooltip>
+          ) : null}
+        </div>
+      ),
     },
     {
       title: '',
@@ -403,6 +510,8 @@ export function TripsPage() {
   function resetFilters(): void {
     setRouteFilter(undefined);
     setStatusFilter(undefined);
+    setTimeMode('all');
+    setFilterDate(dayjs());
     setDateRange(null);
     setPagination((current) => ({ ...current, page: 1 }));
   }
@@ -451,26 +560,90 @@ export function TripsPage() {
                   setPagination((current) => ({ ...current, page: 1 }));
                 }}
               />
-              <DatePicker.RangePicker
-                value={dateRange}
-                format="DD/MM/YYYY"
-                placeholder={['Từ ngày', 'Đến ngày']}
-                onChange={(values) => {
-                  setDateRange(values ? [values[0]!, values[1]!] : null);
+              <Select
+                value={timeMode}
+                style={{ width: 150 }}
+                options={[
+                  { value: 'all', label: 'Tất cả thời gian' },
+                  { value: 'day', label: 'Theo ngày' },
+                  { value: 'month', label: 'Theo tháng' },
+                  { value: 'year', label: 'Theo năm' },
+                  { value: 'range', label: 'Khoảng ngày' },
+                ]}
+                onChange={(value) => {
+                  setTimeMode(value);
                   setPagination((current) => ({ ...current, page: 1 }));
                 }}
               />
+              {timeMode === 'day' ? (
+                <DatePicker
+                  value={filterDate}
+                  format="DD/MM/YYYY"
+                  onChange={(value) => {
+                    if (value) {
+                      setFilterDate(value);
+                      setPagination((current) => ({ ...current, page: 1 }));
+                    }
+                  }}
+                />
+              ) : null}
+              {timeMode === 'month' ? (
+                <DatePicker
+                  picker="month"
+                  value={filterDate}
+                  format="MM/YYYY"
+                  onChange={(value) => {
+                    if (value) {
+                      setFilterDate(value);
+                      setPagination((current) => ({ ...current, page: 1 }));
+                    }
+                  }}
+                />
+              ) : null}
+              {timeMode === 'year' ? (
+                <DatePicker
+                  picker="year"
+                  value={filterDate}
+                  format="YYYY"
+                  onChange={(value) => {
+                    if (value) {
+                      setFilterDate(value);
+                      setPagination((current) => ({ ...current, page: 1 }));
+                    }
+                  }}
+                />
+              ) : null}
+              {timeMode === 'range' ? (
+                <DatePicker.RangePicker
+                  value={dateRange}
+                  format="DD/MM/YYYY"
+                  placeholder={['Từ ngày', 'Đến ngày']}
+                  onChange={(values) => {
+                    setDateRange(values ? [values[0]!, values[1]!] : null);
+                    setPagination((current) => ({ ...current, page: 1 }));
+                  }}
+                />
+              ) : null}
               <Button onClick={resetFilters}>Xóa lọc</Button>
             </Space>
           }
           right={
-            <Button
-              icon={<ReloadOutlined />}
-              loading={tripsQuery.isFetching}
-              onClick={() => void tripsQuery.refetch()}
-            >
-              Làm mới
-            </Button>
+            <Space>
+              <Button
+                icon={<DownloadOutlined />}
+                loading={exporting}
+                onClick={() => void handleExportExcel()}
+              >
+                Xuất Excel
+              </Button>
+              <Button
+                icon={<ReloadOutlined />}
+                loading={tripsQuery.isFetching}
+                onClick={() => void tripsQuery.refetch()}
+              >
+                Làm mới
+              </Button>
+            </Space>
           }
         />
 
@@ -608,7 +781,12 @@ export function TripsPage() {
             name="gia_ve_co_ban"
             label="Giá vé cơ bản"
             rules={[{ required: true, message: 'Vui lòng nhập giá vé' }]}
-            extra="Giá vé áp dụng cho ghế thường; ghế VIP có thể được cấu hình giá riêng ở module bán vé."
+            extra={
+              <Space size={16} wrap style={{ marginTop: 4 }}>
+                <Tag color="blue">Giá ghế thường: {formatCurrency(ticketPrices.thuong)}</Tag>
+                <Tag color="gold">Giá ghế VIP: {formatCurrency(ticketPrices.vip)} (+20%)</Tag>
+              </Space>
+            }
           >
             <InputNumber
               min={1000}
@@ -626,6 +804,35 @@ export function TripsPage() {
             </Typography.Text>
           ) : null}
         </Form>
+      </Modal>
+
+      <Modal
+        title="Hủy chuyến xe"
+        open={Boolean(cancelTrip)}
+        okText="Xác nhận hủy"
+        cancelText="Giữ chuyến"
+        okButtonProps={{ danger: true }}
+        confirmLoading={cancelMutation.isPending}
+        onOk={() => void handleCancelTrip()}
+        onCancel={() => setCancelTrip(null)}
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Typography.Text type="secondary">
+            Chuyến {cancelTrip?.ten_tuyen} sẽ bị hủy. Vé chưa thanh toán bị hủy, vé đã thanh toán
+            được ghi nhận hoàn tiền và ghế được giải phóng.
+          </Typography.Text>
+          <div>
+            <Typography.Text strong>Lý do hủy chuyến</Typography.Text>
+            <Input.TextArea
+              rows={3}
+              maxLength={255}
+              showCount
+              value={cancelReason}
+              placeholder="Quản trị viên hủy chuyến"
+              onChange={(event) => setCancelReason(event.target.value)}
+            />
+          </div>
+        </Space>
       </Modal>
     </Space>
   );

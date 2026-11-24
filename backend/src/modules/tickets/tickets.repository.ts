@@ -172,9 +172,10 @@ export class TicketRepository implements TicketRepositoryPort {
   public async findById(
     ticketId: string,
     executor: DbExecutor = pool,
+    lock = false,
   ): Promise<TicketRecord | null> {
     const [rows] = await executor.execute<TicketRow[]>(
-      `${TICKET_SELECT} WHERE ct.\`ma_ve\` = ? LIMIT 1`,
+      `${TICKET_SELECT} WHERE ct.\`ma_ve\` = ? LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
       [ticketId],
     );
 

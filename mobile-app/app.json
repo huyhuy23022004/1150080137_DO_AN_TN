@@ -1,22 +1,22 @@
 {
   "expo": {
-    "name": "FUTA Bus",
-    "slug": "futa-bus",
-    "scheme": "futaapp",
+    "name": "Mikey Bus",
+    "slug": "mikey-bus",
+    "scheme": "mikeybus",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.futa.bus",
+      "bundleIdentifier": "com.mikey.bus",
       "buildNumber": "1",
       "infoPlist": {
         "NSCameraUsageDescription": "Ứng dụng dùng camera để soát mã QR vé xe."
       }
     },
     "android": {
-      "package": "com.futa.bus",
+      "package": "com.mikey.bus",
       "versionCode": 1,
       "permissions": ["CAMERA"],
       "adaptiveIcon": {

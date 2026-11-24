@@ -37,6 +37,11 @@ export interface RouteListResult {
   meta: PaginationMeta;
 }
 
+export interface RouteProvinceOptions {
+  hub: string;
+  provinces: string[];
+}
+
 export interface RouteInput {
   ten_tuyen: string;
   tinh_di: string;

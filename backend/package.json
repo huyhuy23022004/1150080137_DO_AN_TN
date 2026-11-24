@@ -1,8 +1,8 @@
 {
-  "name": "futa-bus-system-backend",
+  "name": "mikey-bus-system-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "Backend API cho hệ thống quản lý đặt vé xe trực tuyến FUTA Bus",
+  "description": "Backend API cho hệ thống quản lý đặt vé xe trực tuyến Mikey Bus",
   "main": "dist/server.js",
   "type": "commonjs",
   "engines": {
@@ -23,6 +23,7 @@
     "db:migrate:prod": "node dist/db/migrate.js",
     "db:seed": "tsx src/db/seed.ts",
     "db:seed:prod": "node dist/db/seed.js",
+    "db:seed:analytics": "tsx src/db/seed-demo-analytics.ts",
     "db:setup": "npm run db:migrate && npm run db:seed"
   },
   "dependencies": {
@@ -32,6 +33,7 @@
     "cors": "^2.8.6",
     "decimal.js": "^10.6.0",
     "dotenv": "^18.0.8",
+    "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.1",
     "express-validator": "^7.3.2",

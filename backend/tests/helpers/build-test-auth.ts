@@ -9,8 +9,8 @@ export const TEST_TOKEN_SETTINGS: TokenSettings = {
   refreshSecret: 'test_refresh_secret_at_least_32_characters_long',
   accessTtlSeconds: 900,
   refreshTtlSeconds: 604_800,
-  issuer: 'futa-bus-system',
-  audience: 'futa-client',
+  issuer: 'mikey-bus-system',
+  audience: 'mikey-client',
 };
 
 export interface TestAuthContext {

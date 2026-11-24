@@ -4,10 +4,21 @@ import mysql, { type ResultSetHeader, type RowDataPacket } from 'mysql2/promise'
 import { config } from '../config/env';
 import { pool } from '../config/database';
 import { logger } from '../config/logger';
+import { HUB_PROVINCE } from '../common/constants';
 import { isDuplicateEntryError } from '../common/errors/db-errors';
 import { PasswordService } from '../utils/password';
 import { normalizeVietnamesePhone, isValidVietnamesePhone } from '../utils/phone';
 import { toDatabaseDateTime } from '../utils/datetime';
+import {
+  BASE_SALARY,
+  PAYROLL_ROLES,
+  PERSONAL_DEDUCTION,
+  SALES_COMMISSION_RATE,
+  SHIFT_HOURLY_RATE,
+  TRIP_ALLOWANCE,
+} from '../modules/payroll/payroll.calculator';
+import { PayrollRepository } from '../modules/payroll/payroll.repository';
+import { PayrollService } from '../modules/payroll/payroll.service';
 
 const SEEDS_DIR = path.resolve(__dirname, '../../database/seeds');
 
@@ -52,6 +63,12 @@ const DEMO_USERS = [
     phone: '0901000007',
     name: 'Nguyễn Hoàng Anh',
     role: 'KHACH_HANG',
+    branch: null,
+  },
+  {
+    phone: '0901000008',
+    name: 'Quản trị viên Demo',
+    role: 'QUAN_TRI_VIEN',
     branch: null,
   },
 ] as const;
@@ -230,16 +247,19 @@ async function seedDemoData(): Promise<void> {
     }
   }
 
-  const driverIds = [userIds.get(DEMO_USERS[0].phone), userIds.get(DEMO_USERS[1].phone)].filter(
-    (id): id is string => id !== undefined,
-  );
+  const driverIds = DEMO_USERS.filter((user) => user.role === 'TAI_XE')
+    .map((user) => userIds.get(user.phone))
+    .filter((id): id is string => id !== undefined);
 
   const [vehicleRows] = await pool.execute<RowDataPacket[]>(
     'SELECT `ma_xe` FROM `xe` WHERE `trang_thai` = ? ORDER BY `ma_xe` ASC',
     ['HOAT_DONG'],
   );
   const [routeRows] = await pool.execute<RowDataPacket[]>(
-    'SELECT `ma_tuyen` FROM `tuyen_duong` WHERE `trang_thai` = TRUE ORDER BY `ma_tuyen` ASC',
+    `SELECT \`ma_tuyen\` FROM \`tuyen_duong\`
+     WHERE \`trang_thai\` = TRUE AND (\`tinh_di\` = ? OR \`tinh_den\` = ?)
+     ORDER BY \`ma_tuyen\` ASC`,
+    [HUB_PROVINCE, HUB_PROVINCE],
   );
 
   const vehicleIds = vehicleRows.map((row) => Number(row.ma_xe));
@@ -308,11 +328,119 @@ async function seedDemoData(): Promise<void> {
   }
 }
 
+async function seedDefaultPayrollConfigs(): Promise<void> {
+  for (const role of PAYROLL_ROLES) {
+    const [roleRows] = await pool.execute<RowDataPacket[]>(
+      'SELECT `ma_vai_tro` FROM `vai_tro` WHERE `ten_vai_tro` = ? LIMIT 1',
+      [role],
+    );
+    const roleId = roleRows[0] ? Number(roleRows[0].ma_vai_tro) : null;
+    if (roleId === null) {
+      continue;
+    }
+
+    const [existingRows] = await pool.execute<RowDataPacket[]>(
+      `SELECT \`ma_cau_hinh\` FROM \`cau_hinh_luong\`
+       WHERE \`ma_vai_tro\` = ? AND \`ma_nguoi_dung\` IS NULL
+         AND \`ngay_hieu_luc\` = '2026-01-01' LIMIT 1`,
+      [roleId],
+    );
+
+    if (existingRows[0]) {
+      continue;
+    }
+
+    await pool.execute(
+      `INSERT INTO \`cau_hinh_luong\`
+        (\`ma_vai_tro\`, \`ma_nguoi_dung\`, \`luong_co_ban\`, \`tien_luong_gio\`,
+         \`phu_cap_chuyen\`, \`ty_le_hoa_hong\`, \`giam_tru_tncn\`, \`ngay_hieu_luc\`,
+         \`ghi_chu\`)
+       VALUES (?, NULL, ?, ?, ?, ?, ?, '2026-01-01', ?)`,
+      [
+        roleId,
+        (BASE_SALARY[role] ?? 0).toFixed(2),
+        SHIFT_HOURLY_RATE.toFixed(2),
+        TRIP_ALLOWANCE.toFixed(2),
+        SALES_COMMISSION_RATE.toFixed(4),
+        PERSONAL_DEDUCTION.toFixed(2),
+        'Cấu hình lương mặc định đồ án',
+      ],
+    );
+    logger.info({ role }, 'default_payroll_config_seeded');
+  }
+}
+
+async function seedWorkforceDemo(): Promise<void> {
+  if (!config.seedDemoData) {
+    return;
+  }
+
+  const [userRows] = await pool.execute<RowDataPacket[]>(
+    `SELECT u.\`ma_nguoi_dung\`, v.\`ten_vai_tro\`
+     FROM \`nguoi_dung\` u
+     INNER JOIN \`vai_tro\` v ON v.\`ma_vai_tro\` = u.\`ma_vai_tro\`
+     WHERE v.\`ten_vai_tro\` <> 'KHACH_HANG'
+       AND u.\`trang_thai_tai_khoan\` = 'HOAT_DONG'
+     ORDER BY u.\`ma_nguoi_dung\` ASC`,
+  );
+
+  if (userRows.length === 0) {
+    return;
+  }
+
+  const now = new Date(Date.now() + 7 * 3_600_000);
+  const currentMonth = now.getUTCMonth() + 1;
+  const currentYear = now.getUTCFullYear();
+  const periods = [
+    {
+      thang: currentMonth === 1 ? 12 : currentMonth - 1,
+      nam: currentMonth === 1 ? currentYear - 1 : currentYear,
+    },
+    { thang: currentMonth, nam: currentYear },
+  ];
+  const shiftTypes = ['SANG', 'CHIEU', 'TOI'] as const;
+
+  for (const period of periods) {
+    const daysInMonth = new Date(Date.UTC(period.nam, period.thang, 0)).getUTCDate();
+
+    for (const [userIndex, user] of userRows.entries()) {
+      const userId = String(user.ma_nguoi_dung);
+      const days = [1, 2, 3, 5, 8, 13, 18].filter((day) => day <= daysInMonth);
+
+      for (const [index, day] of days.entries()) {
+        const loaiCa = shiftTypes[(index + userIndex) % shiftTypes.length] ?? 'SANG';
+        const status = index === days.length - 1 && userIndex % 2 === 0 ? 'VANG' : 'DA_CHAM_CONG';
+        const ngayLam = `${period.nam}-${String(period.thang).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+        await pool.execute(
+          `INSERT IGNORE INTO \`ca_lam_viec\`
+            (\`ma_nguoi_dung\`, \`ngay_lam\`, \`loai_ca\`, \`so_gio\`, \`trang_thai\`, \`ghi_chu\`)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [userId, ngayLam, loaiCa, 8, status, 'Dữ liệu mẫu đồ án'],
+        );
+      }
+    }
+  }
+
+  await seedDefaultPayrollConfigs();
+  const payrollService = new PayrollService({ repository: new PayrollRepository() });
+  const actor = { ten_vai_tro: 'QUAN_TRI_VIEN' as const, ma_chi_nhanh: null };
+
+  for (const period of periods) {
+    await payrollService.generateSalaries(actor, {
+      thang: period.thang,
+      nam: period.nam,
+    });
+    logger.info({ thang: period.thang, nam: period.nam }, 'demo_payroll_seeded');
+  }
+}
+
 async function main(): Promise<void> {
   try {
     await runSeedFiles();
     await seedAdmin();
     await seedDemoData();
+    await seedWorkforceDemo();
     logger.info('seed_completed');
   } catch (error) {
     logger.fatal({ err: error }, 'seed_failed');

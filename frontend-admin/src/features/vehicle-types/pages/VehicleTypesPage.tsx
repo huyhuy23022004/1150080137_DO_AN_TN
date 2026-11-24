@@ -337,6 +337,7 @@ export function VehicleTypesPage() {
               soTang={soTang}
               disabled={!canWrite}
               onChange={setSeats}
+              onFloorCountChange={(value) => form.setFieldValue('so_tang', value)}
             />
           </Form.Item>
         </Form>

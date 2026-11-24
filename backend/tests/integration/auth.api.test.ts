@@ -116,7 +116,7 @@ describe('Auth API', () => {
     expect(setCookie).toContain('HttpOnly');
     expect(setCookie.toLowerCase()).toContain('samesite=lax');
     expect(setCookie).toContain('Path=/api/v1/auth');
-    expect(setCookie).toContain('futa_refresh_token=');
+    expect(setCookie).toContain('mikey_refresh_token=');
     expect(context.refreshTokenStore.activeCount(body.data.nguoi_dung.ma_nguoi_dung)).toBe(1);
   });
 
@@ -262,7 +262,7 @@ describe('Auth API', () => {
     const refreshBody = authBody(refreshResponse);
     expect(typeof refreshBody.data.refresh_token).toBe('string');
     expect(refreshBody.data.refresh_token).not.toBe(firstRefreshToken);
-    expect(getSetCookie(refreshResponse)).toContain('futa_refresh_token=');
+    expect(getSetCookie(refreshResponse)).toContain('mikey_refresh_token=');
   });
 
   it('keeps refresh tokens out of the response for web clients', async () => {
@@ -321,7 +321,7 @@ describe('Auth API', () => {
     const logoutResponse = await request(app).post('/api/v1/auth/logout').set('Cookie', cookie);
 
     expect(logoutResponse.status).toBe(200);
-    expect(getSetCookie(logoutResponse)).toContain('futa_refresh_token=;');
+    expect(getSetCookie(logoutResponse)).toContain('mikey_refresh_token=;');
 
     const refreshResponse = await request(app).post('/api/v1/auth/refresh').set('Cookie', cookie);
 

@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { driverApi } from '../../api/endpoints/driver';
 import { getErrorMessage } from '../../api/errors';
+import { AccountQuickActions } from '../../components/AccountQuickActions';
 import { BrandMark } from '../../components/BrandMark';
 import { InlineNotice } from '../../components/InlineNotice';
 import { Screen } from '../../components/Screen';
@@ -98,7 +99,12 @@ export function DriverHomeScreen() {
       refreshing={refreshing}
       onRefresh={() => void load(true)}
     >
-      <BrandMark compact subtitle="Không gian tài xế" />
+      <View style={styles.topBar}>
+        <View style={styles.topBarBrand}>
+          <BrandMark compact subtitle="Không gian tài xế" />
+        </View>
+        <AccountQuickActions />
+      </View>
 
       <View style={styles.hero}>
         <View style={styles.heroTop}>
@@ -218,6 +224,15 @@ export function DriverHomeScreen() {
 const styles = StyleSheet.create({
   content: {
     paddingBottom: spacing.xxl,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  topBarBrand: {
+    flex: 1,
+    minWidth: 0,
   },
   hero: {
     backgroundColor: colors.brand,

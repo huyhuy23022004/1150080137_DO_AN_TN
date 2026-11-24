@@ -9,7 +9,7 @@ import {
 } from '../../src/utils/vnpay';
 
 const SETTINGS: VnpaySettings = {
-  tmnCode: 'FUTATEST',
+  tmnCode: 'MIKEYTEST',
   hashSecret: 'test_vnpay_hash_secret_at_least_32_characters',
   url: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
   returnUrl: 'http://localhost:3000/api/v1/payments/vnpay/return',
@@ -38,14 +38,14 @@ describe('VNPAY utilities', () => {
   });
 
   it('strips Vietnamese diacritics from order info', () => {
-    expect(toVnpayOrderInfo('Thanh toán vé FUTA Đà Lạt')).toBe('Thanh toan ve FUTA Da Lat');
+    expect(toVnpayOrderInfo('Thanh toán vé MIKEY Đà Lạt')).toBe('Thanh toan ve MIKEY Da Lat');
   });
 
   it('builds a signed sandbox payment URL', () => {
     const url = buildVnpayPaymentUrl(SETTINGS, {
-      txnRef: 'FUTA261021000001',
+      txnRef: 'MIKEY261021000001',
       amount: '640000.00',
-      orderInfo: 'Thanh toan ve FUTA',
+      orderInfo: 'Thanh toan ve MIKEY',
       ipAddr: '127.0.0.1',
       createdAt: new Date('2026-10-21T08:00:00.000Z'),
     });
@@ -53,8 +53,8 @@ describe('VNPAY utilities', () => {
     const params = queryParams(url);
 
     expect(url.startsWith(SETTINGS.url)).toBe(true);
-    expect(params.vnp_TmnCode).toBe('FUTATEST');
-    expect(params.vnp_TxnRef).toBe('FUTA261021000001');
+    expect(params.vnp_TmnCode).toBe('MIKEYTEST');
+    expect(params.vnp_TxnRef).toBe('MIKEY261021000001');
     expect(params.vnp_Amount).toBe('64000000');
     expect(params.vnp_CreateDate).toBe('20261021150000');
     expect(params.vnp_ExpireDate).toBe('20261021151200');
@@ -64,9 +64,9 @@ describe('VNPAY utilities', () => {
 
   it('rejects tampered amount and malformed signatures', () => {
     const url = buildVnpayPaymentUrl(SETTINGS, {
-      txnRef: 'FUTA261021000001',
+      txnRef: 'MIKEY261021000001',
       amount: '640000.00',
-      orderInfo: 'Thanh toan ve FUTA',
+      orderInfo: 'Thanh toan ve MIKEY',
       ipAddr: '127.0.0.1',
       createdAt: new Date('2026-10-21T08:00:00.000Z'),
     });

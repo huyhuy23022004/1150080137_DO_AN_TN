@@ -35,6 +35,10 @@ export interface BookingOrder {
   ma_diem_don: number;
   ma_diem_tra: number;
   tong_tien: string;
+  so_tien_hoan: string;
+  ly_do_hoan: string | null;
+  thoi_gian_hoan: string | null;
+  nguoi_hoan: string | null;
   trang_thai_don: BookingStatus;
   thoi_gian_tao: string;
   chi_tiet_ve: BookingTicket[];
