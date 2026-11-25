@@ -150,19 +150,20 @@ Compose sẽ khởi động MySQL, Redis, chạy migration + seed, rồi chạy 
 
 ## 6. Scripts
 
-| Script                      | Mô tả                                  |
-| --------------------------- | -------------------------------------- |
-| `npm run dev`               | Chạy dev với `tsx watch`               |
-| `npm run build`             | Compile TypeScript sang `dist/`        |
-| `npm start`                 | Chạy bản build                         |
-| `npm run typecheck`         | Kiểm tra TypeScript                    |
-| `npm run lint`              | ESLint                                 |
-| `npm run format`            | Prettier                               |
-| `npm test`                  | Chạy unit + integration tests (Vitest) |
-| `npm run db:migrate`        | Chạy migration                         |
-| `npm run db:seed`           | Chạy seed                              |
-| `npm run db:seed:analytics` | Seed lịch sử Dashboard 08–11/2026      |
-| `npm run db:setup`          | Migration + seed                       |
+| Script                       | Mô tả                                  |
+| ---------------------------- | -------------------------------------- |
+| `npm run dev`                | Chạy dev với `tsx watch`               |
+| `npm run build`              | Compile TypeScript sang `dist/`        |
+| `npm start`                  | Chạy bản build                         |
+| `npm run typecheck`          | Kiểm tra TypeScript                    |
+| `npm run lint`               | ESLint                                 |
+| `npm run format`             | Prettier                               |
+| `npm test`                   | Chạy unit + integration tests (Vitest) |
+| `npm run db:migrate`         | Chạy migration                         |
+| `npm run db:seed`            | Chạy seed                              |
+| `npm run db:seed:analytics`  | Seed lịch sử Dashboard 08–11/2026      |
+| `npm run db:seed:nov25-week` | Seed chuyến 25/11 và lịch 26/11–02/12  |
+| `npm run db:setup`           | Migration + seed                       |
 
 ## 7. Auth API (Phase 1)
 

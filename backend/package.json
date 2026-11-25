@@ -24,6 +24,7 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:seed:prod": "node dist/db/seed.js",
     "db:seed:analytics": "tsx src/db/seed-demo-analytics.ts",
+    "db:seed:nov25-week": "tsx src/db/seed-nov25-week.ts",
     "db:setup": "npm run db:migrate && npm run db:seed"
   },
   "dependencies": {
