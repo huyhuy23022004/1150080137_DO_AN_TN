@@ -45,7 +45,7 @@ export class AuthService {
   public async register(input: RegisterInput): Promise<AuthSession> {
     const repository = this.dependencies.repository;
     const phone = normalizeVietnamesePhone(input.so_dien_thoai);
-    const email = input.email?.trim().toLowerCase() || null;
+    const email = input.email.trim().toLowerCase();
 
     const role = await repository.findRoleByName(ROLES.KHACH_HANG);
     if (!role) {

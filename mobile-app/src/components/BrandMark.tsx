@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 import { colors, radius, spacing } from '../theme/colors';
 
@@ -17,8 +16,14 @@ export function BrandMark({
 }: BrandMarkProps) {
   return (
     <View style={styles.row}>
-      <View style={[styles.badge, compact ? styles.badgeCompact : null]}>
-        <Ionicons name="bus" size={compact ? 22 : 30} color={colors.white} />
+      <View
+        style={[
+          styles.badge,
+          compact ? styles.badgeCompact : null,
+          light ? styles.badgeLight : null,
+        ]}
+      >
+        <Text style={[styles.badgeText, compact ? styles.badgeTextCompact : null]}>M</Text>
       </View>
       <View style={styles.textColumn}>
         <Text
@@ -46,7 +51,7 @@ const styles = StyleSheet.create({
     width: 58,
     height: 58,
     borderRadius: radius.lg,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.brand,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -54,6 +59,20 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: radius.md,
+  },
+  badgeLight: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
+  badgeText: {
+    color: colors.white,
+    fontSize: 30,
+    fontWeight: '900',
+    letterSpacing: -1,
+  },
+  badgeTextCompact: {
+    fontSize: 22,
   },
   textColumn: {
     flexShrink: 1,

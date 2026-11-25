@@ -15,6 +15,11 @@ const LoginPage = lazy(async () => {
   return { default: module.LoginPage };
 });
 
+const ForgotPasswordPage = lazy(async () => {
+  const module = await import('@/features/auth/pages/ForgotPasswordPage');
+  return { default: module.ForgotPasswordPage };
+});
+
 const ProfilePage = lazy(async () => {
   const module = await import('@/features/auth/pages/ProfilePage');
   return { default: module.ProfilePage };
@@ -93,6 +98,7 @@ export function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={withSuspense(<LoginPage />)} />
+      <Route path="/forgot-password" element={withSuspense(<ForgotPasswordPage />)} />
 
       <Route
         path="/"

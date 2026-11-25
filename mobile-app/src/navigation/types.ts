@@ -16,6 +16,7 @@ export type AppStackParamList = {
   TripDetail: { tripId: number };
   Login: undefined;
   Register: undefined;
+  ForgotPassword: undefined;
   PassengerTabs: NavigatorScreenParams<PassengerTabParamList> | undefined;
   SeatSelection: { tripId: number };
   BookingCheckout: { tripId: number; seatCodes: string[]; ownerRef: string };

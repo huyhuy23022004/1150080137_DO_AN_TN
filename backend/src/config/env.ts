@@ -140,6 +140,18 @@ const refreshSecret = readString(
   'dev_refresh_secret_change_me_32_chars_minimum',
 );
 const qrSecret = readString('QR_SECRET', 'dev_qr_secret_change_me_32_chars_minimum');
+const passwordResetOtpSecret = readString(
+  'PASSWORD_RESET_OTP_SECRET',
+  'dev_password_reset_otp_secret_change_me_32_chars',
+);
+const smtpHost = readOptionalString('SMTP_HOST');
+const smtpPort = readInt('SMTP_PORT', 587, 1, 65_535);
+const smtpSecure = readBool('SMTP_SECURE', smtpPort === 465);
+const smtpUser = readOptionalString('SMTP_USER');
+const smtpPass = readOptionalString('SMTP_PASS');
+const smtpFrom = readOptionalString('SMTP_FROM') ?? smtpUser;
+const smtpFromName = readString('SMTP_FROM_NAME', 'Mikey Bus');
+const smtpConfigured = Boolean(smtpHost && smtpUser && smtpPass && smtpFrom);
 
 if (isProduction) {
   if (accessSecret.startsWith('dev_') || accessSecret.length < 32) {
@@ -152,6 +164,14 @@ if (isProduction) {
 
   if (qrSecret.startsWith('dev_') || qrSecret.length < 32) {
     errors.push('QR_SECRET must be set to a strong secret in production');
+  }
+
+  if (passwordResetOtpSecret.startsWith('dev_') || passwordResetOtpSecret.length < 32) {
+    errors.push('PASSWORD_RESET_OTP_SECRET must be set to a strong secret in production');
+  }
+
+  if (!smtpConfigured) {
+    errors.push('SMTP_HOST, SMTP_USER, SMTP_PASS and SMTP_FROM must be configured in production');
   }
 }
 
@@ -244,6 +264,22 @@ export const config = {
     loginMaxFailedAttempts: readInt('LOGIN_MAX_FAILED_ATTEMPTS', 5, 1, 20),
     loginLockSeconds: readInt('LOGIN_LOCK_MINUTES', 15, 1, 1_440) * 60,
   },
+  passwordReset: {
+    otpSecret: passwordResetOtpSecret,
+    otpTtlMinutes: readInt('PASSWORD_RESET_OTP_TTL_MINUTES', 15, 1, 120),
+    otpMaxAttempts: readInt('PASSWORD_RESET_OTP_MAX_ATTEMPTS', 5, 1, 20),
+    otpResendSeconds: readInt('PASSWORD_RESET_OTP_RESEND_SECONDS', 60, 10, 3_600),
+  },
+  mail: {
+    configured: smtpConfigured,
+    host: smtpHost,
+    port: smtpPort,
+    secure: smtpSecure,
+    user: smtpUser,
+    pass: smtpPass,
+    from: smtpFrom,
+    fromName: smtpFromName,
+  },
   seatLock: {
     ttlSeconds: seatLockTtlSeconds,
     maxExtendSeconds: seatLockMaxExtendSeconds,
@@ -301,6 +337,7 @@ export const config = {
   admin: {
     phone: readOptionalString('ADMIN_PHONE'),
     password: readOptionalString('ADMIN_PASSWORD'),
+    email: readOptionalString('ADMIN_EMAIL'),
   },
   seedDemoData: readBool('SEED_DEMO_DATA', true),
 } as const;

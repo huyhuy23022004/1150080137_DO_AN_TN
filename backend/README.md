@@ -43,12 +43,24 @@ QR_SECRET=<chuỗi-ngẫu-nhiên-ít-nhất-32-ký-tự>
 
 ADMIN_PHONE=0900000000
 ADMIN_PASSWORD=Admin@123456
+ADMIN_EMAIL=admin@mikeybus.vn
+
+# Để trống SMTP ở development: OTP quên mật khẩu sẽ được log ra console.
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=
+SMTP_PASS=
+SMTP_FROM=
+SMTP_FROM_NAME=Mikey Bus
+PASSWORD_RESET_OTP_SECRET=<chuỗi-ngẫu-nhiên-ít-nhất-32-ký-tự>
 ```
 
 Lưu ý:
 
 - Không commit `.env`.
 - Ở `NODE_ENV=production`, các secret bắt buộc phải đủ mạnh và không được dùng giá trị mặc định.
+- Gmail SMTP: dùng App Password 16 ký tự, bật 2 bước xác thực trước khi tạo mật khẩu ứng dụng.
 - MySQL dùng timezone UTC (`SET time_zone = '+00:00'`); thời gian hiển thị/thanh toán VNPAY được format theo GMT+7 ở tầng xử lý.
 - `BIGINT` và `DECIMAL` được trả về dạng string để tránh mất độ chính xác.
 
@@ -74,22 +86,23 @@ npm run db:seed
 - `database/migrations/003_refunds_workforce_payroll.sql`: cột hoàn tiền, bảng `ca_lam_viec`, `bang_luong`.
 - `database/migrations/004_trip_cancellation_reason.sql`: `ly_do_huy`, `thoi_gian_huy`, index job hủy chuyến.
 - `database/migrations/005_payroll_config.sql`: bảng `cau_hinh_luong`, cột snapshot/điều chỉnh lương.
-- Tổng hiện tại: **16 bảng**.
+- `database/migrations/006_password_reset_otp.sql`: bảng `yeu_cau_dat_lai_mat_khau` lưu hash OTP quên mật khẩu.
+- Tổng hiện tại: **17 bảng**.
 - `database/seeds/001_base_data.sql`: vai trò, chi nhánh, xe, sơ đồ ghế Limousine 34 chỗ, các tuyến TP. Hồ Chí Minh ↔ Lâm Đồng/Cần Thơ/Vũng Tàu/Khánh Hòa.
-- Seed admin được tạo từ `ADMIN_PHONE` / `ADMIN_PASSWORD` (bỏ qua nếu thiếu hoặc đã tồn tại).
+- Seed admin được tạo từ `ADMIN_PHONE` / `ADMIN_PASSWORD` / `ADMIN_EMAIL` (bỏ qua nếu thiếu hoặc đã tồn tại; tài khoản cũ được bổ sung email nếu đang NULL).
 - `SEED_DEMO_DATA=true` tạo thêm 9 tài khoản demo đủ 6 vai trò, 3 chuyến sắp chạy, ca làm việc, bảng lương mẫu và cấu hình lương mặc định hiệu lực từ `2026-01-01`. Mật khẩu demo dùng chung `ADMIN_PASSWORD` (local mặc định `Admin@123456`).
 
-| Số điện thoại | Mật khẩu       | Vai trò              | Chi nhánh        |
-| ------------- | -------------- | -------------------- | ---------------- |
-| `0900000000`  | `Admin@123456` | `QUAN_TRI_VIEN`      | —                |
-| `0901000001`  | `Admin@123456` | `TAI_XE`             | PV_MIEN_TAY      |
-| `0901000002`  | `Admin@123456` | `TAI_XE`             | PV_DA_LAT        |
-| `0901000003`  | `Admin@123456` | `QUAN_LY_CHI_NHANH`  | PV_MIEN_TAY      |
-| `0901000004`  | `Admin@123456` | `NHAN_VIEN_PHONG_VE` | PV_MIEN_TAY      |
-| `0901000005`  | `Admin@123456` | `NHAN_VIEN_PHONG_VE` | PV_LE_HONG_PHONG |
-| `0901000006`  | `Admin@123456` | `DIEU_HANH`          | PV_MIEN_TAY      |
-| `0901000007`  | `Admin@123456` | `KHACH_HANG`         | —                |
-| `0901000008`  | `Admin@123456` | `QUAN_TRI_VIEN`      | —                |
+| Số điện thoại | Email demo                         | Mật khẩu       | Vai trò              | Chi nhánh        |
+| ------------- | ---------------------------------- | -------------- | -------------------- | ---------------- |
+| `0900000000`  | `admin@mikeybus.vn`                | `Admin@123456` | `QUAN_TRI_VIEN`      | —                |
+| `0901000001`  | `taixe.nguyenvantai@mikeybus.vn`   | `Admin@123456` | `TAI_XE`             | PV_MIEN_TAY      |
+| `0901000002`  | `taixe.tranminhphuc@mikeybus.vn`   | `Admin@123456` | `TAI_XE`             | PV_DA_LAT        |
+| `0901000003`  | `quanly.mientay@mikeybus.vn`       | `Admin@123456` | `QUAN_LY_CHI_NHANH`  | PV_MIEN_TAY      |
+| `0901000004`  | `nhanvien.mientay@mikeybus.vn`     | `Admin@123456` | `NHAN_VIEN_PHONG_VE` | PV_MIEN_TAY      |
+| `0901000005`  | `nhanvien.lehongphong@mikeybus.vn` | `Admin@123456` | `NHAN_VIEN_PHONG_VE` | PV_LE_HONG_PHONG |
+| `0901000006`  | `dieuhanh@mikeybus.vn`             | `Admin@123456` | `DIEU_HANH`          | PV_MIEN_TAY      |
+| `0901000007`  | `khachhang.hoanganh@mikeybus.vn`   | `Admin@123456` | `KHACH_HANG`         | —                |
+| `0901000008`  | `admin.demo@mikeybus.vn`           | `Admin@123456` | `QUAN_TRI_VIEN`      | —                |
 
 Chạy gộp:
 
@@ -164,6 +177,8 @@ Base path: `/api/v1/auth`
 | `POST` | `/logout-all`      | Thu hồi toàn bộ session (cần access token)                |
 | `GET`  | `/me`              | Thông tin người dùng hiện tại                             |
 | `POST` | `/change-password` | Đổi mật khẩu, thu hồi mọi session                         |
+| `POST` | `/forgot-password` | Gửi OTP 6 số qua email, luôn trả thông báo chung          |
+| `POST` | `/reset-password`  | Đặt lại mật khẩu bằng email + OTP, thu hồi mọi session    |
 
 Đặc điểm bảo mật:
 
@@ -171,6 +186,8 @@ Base path: `/api/v1/auth`
 - Refresh token JWT 7 ngày nằm trong cookie `HttpOnly`; khi gửi `X-Client-Type: mobile`, login/register/refresh trả thêm `refresh_token` trong body cho React Native.
 - Refresh token rotation lưu hash trong Redis; phát hiện reuse sẽ thu hồi toàn bộ session.
 - Khóa đăng nhập tạm thời sau 5 lần sai trong 15 phút (cấu hình qua env).
+- OTP quên mật khẩu lưu dưới dạng HMAC-SHA256, hết hạn 15 phút, dùng một lần, tối đa 5 lần nhập sai, cooldown gửi lại 60 giây.
+- Development chưa cấu hình SMTP sẽ log OTP ra console để test; production bắt buộc cấu hình SMTP và secret OTP.
 - RBAC theo `ten_vai_tro`; branch scope cho các module sau.
 - Rate limit cho toàn API và riêng auth.
 

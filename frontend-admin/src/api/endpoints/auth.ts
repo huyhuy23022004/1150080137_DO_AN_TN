@@ -1,5 +1,13 @@
 import type { ApiEnvelope } from '@/types/api';
-import type { AuthPayload, ChangePasswordInput, LoginInput, PublicUser } from '@/types/auth';
+import type {
+  AuthPayload,
+  ChangePasswordInput,
+  ForgotPasswordInput,
+  LoginInput,
+  MessageResponse,
+  PublicUser,
+  ResetPasswordInput,
+} from '@/types/auth';
 import { http } from '../http';
 
 export const authApi = {
@@ -26,6 +34,16 @@ export const authApi = {
       '/auth/change-password',
       input,
     );
+    return response.data.data.message;
+  },
+
+  async forgotPassword(input: ForgotPasswordInput): Promise<string> {
+    const response = await http.post<ApiEnvelope<MessageResponse>>('/auth/forgot-password', input);
+    return response.data.data.message;
+  },
+
+  async resetPassword(input: ResetPasswordInput): Promise<string> {
+    const response = await http.post<ApiEnvelope<MessageResponse>>('/auth/reset-password', input);
     return response.data.data.message;
   },
 };

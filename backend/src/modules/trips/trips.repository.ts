@@ -101,6 +101,8 @@ interface CancelTicketRow extends RowDataPacket {
   ky_hieu_ghe: string;
   ma_don_ve: string | number;
   trang_thai_don: string;
+  trang_thai_ve: string;
+  trang_thai_soat_ve: string;
 }
 
 const TRIP_SELECT = `
@@ -482,11 +484,12 @@ export class TripRepository implements TripRepositoryPort {
     executor: DbExecutor,
   ): Promise<TripCancellationResult> {
     const [ticketRows] = await executor.execute<CancelTicketRow[]>(
-      `SELECT ct.\`ky_hieu_ghe\`, ct.\`ma_don_ve\`, d.\`trang_thai_don\`
+      `SELECT ct.\`ky_hieu_ghe\`, ct.\`ma_don_ve\`, d.\`trang_thai_don\`,
+              ct.\`trang_thai_ve\`, ct.\`trang_thai_soat_ve\`
        FROM \`chi_tiet_ve\` ct
        INNER JOIN \`don_dat_ve\` d ON d.\`ma_don_ve\` = ct.\`ma_don_ve\`
        WHERE ct.\`ma_chuyen\` = ?
-         AND ct.\`trang_thai_ve\` = 'HIEU_LUC'
+         AND ct.\`trang_thai_ve\` <> 'DA_HUY'
          AND d.\`trang_thai_don\` IN ('CHO_THANH_TOAN', 'DA_THANH_TOAN')
        FOR UPDATE`,
       [id],
@@ -500,7 +503,7 @@ export class TripRepository implements TripRepositoryPort {
              ELSE 'DA_HUY'
            END
        WHERE ct.\`ma_chuyen\` = ?
-         AND ct.\`trang_thai_ve\` = 'HIEU_LUC'
+         AND ct.\`trang_thai_ve\` <> 'DA_HUY'
          AND d.\`trang_thai_don\` IN ('CHO_THANH_TOAN', 'DA_THANH_TOAN')`,
       [id],
     );
@@ -611,9 +614,25 @@ export class TripRepository implements TripRepositoryPort {
       params,
     );
 
+    const orderSql =
+      filters.orderBy === 'driverPriority'
+        ? `ORDER BY
+             CASE c.\`trang_thai\`
+               WHEN 'DANG_CHAY' THEN 0
+               WHEN 'SAP_CHAY' THEN 1
+               WHEN 'HOAN_THANH' THEN 2
+               ELSE 3
+             END ASC,
+             CASE WHEN c.\`trang_thai\` IN ('DANG_CHAY', 'SAP_CHAY')
+               THEN c.\`thoi_gian_xuat_ben\` END ASC,
+             CASE WHEN c.\`trang_thai\` NOT IN ('DANG_CHAY', 'SAP_CHAY')
+               THEN c.\`thoi_gian_xuat_ben\` END DESC,
+             c.\`ma_chuyen\` ASC`
+        : `ORDER BY c.\`thoi_gian_xuat_ben\` ASC, c.\`ma_chuyen\` ASC`;
+
     const [rows] = await pool.execute<TripRow[]>(
       `${TRIP_SELECT} ${whereSql}
-       ORDER BY c.\`thoi_gian_xuat_ben\` ASC, c.\`ma_chuyen\` ASC
+       ${orderSql}
        LIMIT ? OFFSET ?`,
       [...params, filters.pagination.limit, filters.pagination.offset],
     );

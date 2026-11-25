@@ -14,6 +14,7 @@ import {
   Space,
   Table,
   Tag,
+  Tooltip,
   Typography,
   type TableColumnsType,
 } from 'antd';
@@ -26,7 +27,13 @@ import { OrderStatusTag, PaymentStatusTag } from '@/components/common/StatusTag'
 import { useAuthStore } from '@/features/auth/auth.store';
 import { canConfirmCash } from '@/lib/roles';
 import { formatCurrency, formatDateTime } from '@/lib/format';
-import type { BookingListItem, OrderStatus, PaymentMethod } from '@/types/booking';
+import type {
+  BookingDetail,
+  BookingListItem,
+  BookingTicket,
+  OrderStatus,
+  PaymentMethod,
+} from '@/types/booking';
 import {
   useBookingDetail,
   useBookings,
@@ -51,6 +58,61 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   TIEN_MAT: 'Tiền mặt',
   VNPAY: 'VNPAY',
 };
+
+const SEAT_PREVIEW_LIMIT = 2;
+
+function pointLabel(name: string | null, id: number): string {
+  return name?.trim() || `#${id}`;
+}
+
+function tripLabel(detail: BookingDetail): string {
+  const routeAndTime = [detail.ten_tuyen, formatDateTime(detail.thoi_gian_khoi_hanh)]
+    .filter((value) => value && value !== '—')
+    .join(' · ');
+
+  if (detail.ma_chuyen === null) {
+    return routeAndTime || '—';
+  }
+
+  return routeAndTime ? `${routeAndTime} (#${detail.ma_chuyen})` : `#${detail.ma_chuyen}`;
+}
+
+function ticketStatusLabel(ticket: BookingTicket): string {
+  return ticket.trang_thai_ve === 'HIEU_LUC' ? 'Còn hiệu lực' : 'Đã hủy';
+}
+
+function ticketCheckinLabel(ticket: BookingTicket): string {
+  return ticket.trang_thai_soat_ve === 'DA_LEN_XE' ? 'Đã lên xe' : 'Chưa lên xe';
+}
+
+function seatSummary(record: BookingListItem) {
+  if (record.danh_sach_ghe.length === 0) {
+    return <Typography.Text type="secondary">—</Typography.Text>;
+  }
+
+  if (record.danh_sach_ghe.length <= SEAT_PREVIEW_LIMIT) {
+    return (
+      <Space size={[4, 4]} wrap>
+        {record.danh_sach_ghe.map((seat) => (
+          <Tag key={seat}>{seat}</Tag>
+        ))}
+        <Typography.Text type="secondary">({record.so_ve} vé)</Typography.Text>
+      </Space>
+    );
+  }
+
+  const visibleSeats = record.danh_sach_ghe.slice(0, SEAT_PREVIEW_LIMIT);
+  const hiddenCount = record.danh_sach_ghe.length - visibleSeats.length;
+
+  return (
+    <Tooltip title={record.danh_sach_ghe.join(', ')}>
+      <Space size={4} wrap>
+        <Typography.Text>{visibleSeats.join(', ')}</Typography.Text>
+        <Typography.Text type="secondary">+{hiddenCount} vé</Typography.Text>
+      </Space>
+    </Tooltip>
+  );
+}
 
 export function OrdersPage() {
   const { message, modal } = App.useApp();
@@ -187,7 +249,7 @@ export function OrdersPage() {
       title: 'Mã đơn',
       dataIndex: 'ma_dinh_danh_don',
       key: 'ma_dinh_danh_don',
-      width: 170,
+      width: 180,
       render: (value: string, record) => (
         <div>
           <Typography.Text strong>{value}</Typography.Text>
@@ -198,7 +260,7 @@ export function OrdersPage() {
     {
       title: 'Khách hàng',
       key: 'khach',
-      width: 200,
+      width: 180,
       render: (_value, record) => (
         <div>
           <div>{record.ho_ten_khach}</div>
@@ -209,6 +271,7 @@ export function OrdersPage() {
     {
       title: 'Chuyến',
       key: 'chuyen',
+      width: 240,
       render: (_value, record) => (
         <div>
           <div>{record.ten_tuyen ?? '—'}</div>
@@ -223,20 +286,13 @@ export function OrdersPage() {
     {
       title: 'Ghế',
       key: 'ghe',
-      width: 180,
-      render: (_value, record) => (
-        <Space size={[4, 4]} wrap>
-          {record.danh_sach_ghe.map((seat) => (
-            <Tag key={seat}>{seat}</Tag>
-          ))}
-          <Typography.Text type="secondary">({record.so_ve} vé)</Typography.Text>
-        </Space>
-      ),
+      width: 170,
+      render: (_value, record) => seatSummary(record),
     },
     {
       title: 'Thanh toán',
       key: 'thanh_toan',
-      width: 170,
+      width: 160,
       render: (_value, record) => (
         <div>
           <div>{formatCurrency(record.tong_tien)}</div>
@@ -251,7 +307,7 @@ export function OrdersPage() {
     {
       title: 'Trạng thái',
       key: 'trang_thai',
-      width: 180,
+      width: 160,
       render: (_value, record) => (
         <Space direction="vertical" size={4}>
           <OrderStatusTag status={record.trang_thai_don} />
@@ -358,11 +414,13 @@ export function OrdersPage() {
           />
         ) : (
           <Table<BookingListItem>
+            className="table-compact"
+            size="middle"
             rowKey="ma_don_ve"
             columns={columns}
             dataSource={bookingsQuery.data?.items ?? []}
             loading={bookingsQuery.isFetching}
-            scroll={{ x: 1200 }}
+            scroll={{ x: 1154 }}
             locale={{ emptyText: <Empty description="Chưa có đơn vé" /> }}
             pagination={{
               current: pagination.page,
@@ -443,7 +501,17 @@ export function OrdersPage() {
                 {
                   key: 'trip',
                   label: 'Chuyến',
-                  children: `#${detail.ma_chuyen} · Đón #${detail.ma_diem_don} · Trả #${detail.ma_diem_tra}`,
+                  children: tripLabel(detail),
+                },
+                {
+                  key: 'pickup',
+                  label: 'Điểm đón',
+                  children: pointLabel(detail.ten_diem_don, detail.ma_diem_don),
+                },
+                {
+                  key: 'dropoff',
+                  label: 'Điểm trả',
+                  children: pointLabel(detail.ten_diem_tra, detail.ma_diem_tra),
                 },
                 {
                   key: 'total',
@@ -483,17 +551,28 @@ export function OrdersPage() {
                   orderCode={detail.ma_dinh_danh_don}
                   customerName={detail.ho_ten_khach}
                   customerPhone={detail.so_dien_thoai_khach}
-                  tripLabel={`Chuyến #${detail.ma_chuyen} · Đón #${detail.ma_diem_don} · Trả #${detail.ma_diem_tra}`}
+                  tripLabel={tripLabel(detail)}
                 />
               ) : (
-                <Space size={[6, 6]} wrap>
+                <Space direction="vertical" size={8} style={{ width: '100%' }}>
                   {detail.chi_tiet_ve.map((ticket) => (
-                    <Tag
-                      key={ticket.ma_ve}
-                      color={ticket.trang_thai_ve === 'HIEU_LUC' ? 'blue' : 'red'}
-                    >
-                      {ticket.ky_hieu_ghe} · {formatCurrency(ticket.gia_ve)}
-                    </Tag>
+                    <Card key={ticket.ma_ve} size="small">
+                      <Space wrap size={[10, 6]}>
+                        <Tag color={ticket.trang_thai_ve === 'HIEU_LUC' ? 'blue' : 'red'}>
+                          Ghế {ticket.ky_hieu_ghe}
+                        </Tag>
+                        <Typography.Text strong>{formatCurrency(ticket.gia_ve)}</Typography.Text>
+                        <Tag color={ticket.trang_thai_ve === 'HIEU_LUC' ? 'green' : 'red'}>
+                          {ticketStatusLabel(ticket)}
+                        </Tag>
+                        {ticket.trang_thai_ve === 'HIEU_LUC' ? (
+                          <Tag color={ticket.trang_thai_soat_ve === 'DA_LEN_XE' ? 'cyan' : 'gold'}>
+                            {ticketCheckinLabel(ticket)}
+                          </Tag>
+                        ) : null}
+                        <Typography.Text type="secondary">Mã vé: {ticket.ma_ve}</Typography.Text>
+                      </Space>
+                    </Card>
                   ))}
                 </Space>
               )}

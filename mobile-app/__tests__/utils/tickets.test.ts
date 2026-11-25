@@ -1,5 +1,5 @@
 import type { Ticket } from '../../src/types/ticket';
-import { groupTicketsByOrder } from '../../src/utils/tickets';
+import { getTicketDisplayState, groupTicketsByOrder } from '../../src/utils/tickets';
 
 function makeTicket(overrides: Partial<Ticket>): Ticket {
   return {
@@ -14,7 +14,10 @@ function makeTicket(overrides: Partial<Ticket>): Ticket {
     trang_thai_soat_ve: 'CHUA_LEN_XE',
     thoi_gian_soat_ve: null,
     tai_xe_soat_ve: null,
-    trang_thai_ve: 'DA_THANH_TOAN',
+    trang_thai_ve: 'HIEU_LUC',
+    so_tien_hoan: '0',
+    ly_do_hoan: null,
+    thoi_gian_hoan: null,
     ma_khach_hang: 'ND001',
     ho_ten_khach: 'Nguyễn Văn An',
     so_dien_thoai_khach: '0901234567',
@@ -84,5 +87,64 @@ describe('groupTicketsByOrder', () => {
     ]);
 
     expect(groups.map((group) => group.ma_don_ve)).toEqual(['DON001', 'DON002']);
+  });
+
+  it('keeps refund information on the grouped order', () => {
+    const [group] = groupTicketsByOrder([
+      makeTicket({
+        trang_thai_don: 'DA_HUY',
+        so_tien_hoan: '500000',
+        ly_do_hoan: 'Chuyến xe bị hủy',
+      }),
+    ]);
+
+    expect(group?.so_tien_hoan).toBe('500000');
+    expect(group?.ly_do_hoan).toBe('Chuyến xe bị hủy');
+  });
+});
+
+describe('getTicketDisplayState', () => {
+  it('never shows checked-in state after the order is cancelled', () => {
+    const state = getTicketDisplayState(
+      makeTicket({
+        trang_thai_don: 'DA_HUY',
+        trang_thai_soat_ve: 'DA_LEN_XE',
+        trang_thai_ve: 'HIEU_LUC',
+        so_tien_hoan: '500000',
+      }),
+    );
+
+    expect(state.cancelled).toBe(true);
+    expect(state.refunded).toBe(true);
+    expect(state.checkedIn).toBe(false);
+    expect(state.label).toBe('Đã hoàn tiền');
+  });
+
+  it('shows refunded for a ticket with refund status even without order context', () => {
+    const state = getTicketDisplayState(
+      makeTicket({
+        trang_thai_ve: 'DA_HOAN_TIEN',
+        trang_thai_soat_ve: 'DA_LEN_XE',
+        so_tien_hoan: '500000',
+      }),
+    );
+
+    expect(state.label).toBe('Đã hoàn tiền');
+    expect(state.checkedIn).toBe(false);
+  });
+
+  it('shows cancelled when the trip is cancelled but no refund was recorded', () => {
+    const state = getTicketDisplayState(
+      makeTicket({
+        trang_thai_don: 'DA_HUY',
+        trang_thai_soat_ve: 'DA_LEN_XE',
+        trang_thai_ve: 'DA_HUY',
+        so_tien_hoan: '0',
+      }),
+    );
+
+    expect(state.cancelled).toBe(true);
+    expect(state.refunded).toBe(false);
+    expect(state.label).toBe('Đã hủy');
   });
 });

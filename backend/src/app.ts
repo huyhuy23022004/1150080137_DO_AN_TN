@@ -9,6 +9,7 @@ import {
   bookingService,
   branchService,
   paymentService,
+  passwordResetService,
   payrollService,
   routeService,
   statisticsService,
@@ -28,6 +29,7 @@ import { notFoundMiddleware } from './middlewares/not-found.middleware';
 import { createHealthRouter } from './routes/health.routes';
 import { createApiRouter } from './routes';
 import type { AuthService } from './modules/auth/auth.service';
+import type { PasswordResetService } from './modules/auth/password-reset.service';
 import type { TokenService } from './modules/auth/token.service';
 import type { BookingService } from './modules/bookings/bookings.service';
 import type { BranchService } from './modules/branches/branches.service';
@@ -43,6 +45,7 @@ import type { VehicleService } from './modules/vehicles/vehicles.service';
 
 export interface AppDependencies {
   authService: AuthService;
+  passwordResetService: PasswordResetService;
   tokenService: TokenService;
   vehicleTypeService: VehicleTypeService;
   vehicleService: VehicleService;
@@ -61,6 +64,7 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
   const app = express();
   const dependencies: AppDependencies = {
     authService: overrides.authService ?? authService,
+    passwordResetService: overrides.passwordResetService ?? passwordResetService,
     tokenService: overrides.tokenService ?? tokenService,
     vehicleTypeService: overrides.vehicleTypeService ?? vehicleTypeService,
     vehicleService: overrides.vehicleService ?? vehicleService,

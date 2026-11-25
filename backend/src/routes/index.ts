@@ -4,6 +4,7 @@ import { createAuthMiddleware } from '../middlewares/auth.middleware';
 import { globalLimiter } from '../middlewares/rate-limit.middleware';
 import { createAuthRouter } from '../modules/auth/auth.routes';
 import type { AuthService } from '../modules/auth/auth.service';
+import type { PasswordResetService } from '../modules/auth/password-reset.service';
 import type { TokenService } from '../modules/auth/token.service';
 import { createBookingRouter } from '../modules/bookings/bookings.routes';
 import type { BookingService } from '../modules/bookings/bookings.service';
@@ -35,6 +36,7 @@ import type { VehicleService } from '../modules/vehicles/vehicles.service';
 
 export interface ApiRouterDependencies {
   authService: AuthService;
+  passwordResetService: PasswordResetService;
   tokenService: TokenService;
   vehicleTypeService: VehicleTypeService;
   vehicleService: VehicleService;
@@ -63,7 +65,14 @@ export function createApiRouter(dependencies: ApiRouterDependencies): Router {
     });
   });
 
-  router.use('/auth', createAuthRouter(dependencies.authService, dependencies.tokenService));
+  router.use(
+    '/auth',
+    createAuthRouter(
+      dependencies.authService,
+      dependencies.tokenService,
+      dependencies.passwordResetService,
+    ),
+  );
   router.use(
     '/vehicle-types',
     createVehicleTypeRouter(dependencies.vehicleTypeService, authenticate),

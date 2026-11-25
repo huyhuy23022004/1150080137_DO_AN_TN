@@ -10,7 +10,7 @@ export function FullPageLoading({
   return (
     <div className="full-page-center" style={{ flexDirection: 'column', gap: 16 }}>
       <Spin size="large" />
-      <span style={{ color: '#667085' }}>{message}</span>
+      <span style={{ color: '#475467' }}>{message}</span>
     </div>
   );
 }

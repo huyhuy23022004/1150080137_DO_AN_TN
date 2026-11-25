@@ -18,8 +18,8 @@ import { colors, radius, spacing } from '../../theme/colors';
 import type { BookingStatus } from '../../types/booking';
 import type { TicketOrderGroup } from '../../types/ticket';
 import { formatCurrency, formatDate, formatTime } from '../../utils/format';
-import { ORDER_STATUS_LABELS, TICKET_STATUS_LABELS } from '../../utils/status';
-import { groupTicketsByOrder } from '../../utils/tickets';
+import { ORDER_STATUS_LABELS } from '../../utils/status';
+import { getTicketDisplayState, groupTicketsByOrder, orderRefundAmount } from '../../utils/tickets';
 
 type Filter = 'ALL' | BookingStatus;
 
@@ -165,9 +165,16 @@ export function MyTicketsScreen() {
       ) : null}
 
       {filtered.map((group) => {
-        const tone = toneForStatus[group.trang_thai_don];
         const pending = group.trang_thai_don === 'CHO_THANH_TOAN';
         const paid = group.trang_thai_don === 'DA_THANH_TOAN';
+        const refunded = orderRefundAmount(group.so_tien_hoan) > 0;
+        const groupStatusLabel =
+          group.trang_thai_don === 'DA_HUY' && refunded
+            ? 'Đã hoàn tiền'
+            : ORDER_STATUS_LABELS[group.trang_thai_don];
+        const tone = refunded
+          ? { background: colors.successSoft, foreground: colors.success }
+          : toneForStatus[group.trang_thai_don];
 
         return (
           <View key={group.ma_don_ve} style={styles.orderCard}>
@@ -180,45 +187,83 @@ export function MyTicketsScreen() {
               </View>
               <View style={[styles.statusPill, { backgroundColor: tone.background }]}>
                 <Text style={[styles.statusText, { color: tone.foreground }]}>
-                  {ORDER_STATUS_LABELS[group.trang_thai_don]}
+                  {groupStatusLabel}
                 </Text>
               </View>
             </View>
 
             <View style={styles.orderInfo}>
               <Text style={styles.orderCode}>{group.ma_dinh_danh_don}</Text>
-              <Text style={styles.amount}>{formatCurrency(group.tong_tien)}</Text>
+              <View style={styles.amountBox}>
+                <Text style={styles.amount}>{formatCurrency(group.tong_tien)}</Text>
+                {refunded ? (
+                  <Text style={styles.refundAmount}>
+                    Đã hoàn: {formatCurrency(group.so_tien_hoan)}
+                  </Text>
+                ) : null}
+              </View>
             </View>
 
+            {group.ly_do_hoan ? (
+              <View style={styles.reasonBox}>
+                <Ionicons name="information-circle-outline" size={18} color={colors.warning} />
+                <View style={styles.reasonContent}>
+                  <Text style={styles.reasonLabel}>
+                    {group.trang_thai_don === 'DA_HUY' ? 'Lý do hủy' : 'Lý do hoàn tiền'}
+                  </Text>
+                  <Text style={styles.reasonText}>{group.ly_do_hoan}</Text>
+                </View>
+              </View>
+            ) : null}
+
             <View style={styles.ticketList}>
-              {group.tickets.map((ticket) => (
-                <Pressable
-                  key={ticket.ma_ve}
-                  accessibilityRole="button"
-                  disabled={!paid}
-                  onPress={() => navigation.navigate('TicketDetail', { ticketId: ticket.ma_ve })}
-                  style={({ pressed }) => [
-                    styles.ticketRow,
-                    paid ? styles.ticketRowPaid : null,
-                    pressed && paid ? styles.pressed : null,
-                  ]}
-                >
-                  <View style={styles.seatBadge}>
-                    <Text style={styles.seatText}>{ticket.ky_hieu_ghe}</Text>
-                  </View>
-                  <View style={styles.ticketInfo}>
-                    <Text style={styles.ticketName}>{ticket.ho_ten_khach}</Text>
-                    <Text style={styles.ticketMeta}>
-                      {TICKET_STATUS_LABELS[ticket.trang_thai_soat_ve]} · {ticket.ten_tai_xe}
-                    </Text>
-                  </View>
-                  {paid ? (
-                    <Ionicons name="qr-code-outline" size={22} color={colors.brand} />
-                  ) : (
-                    <Ionicons name="lock-closed-outline" size={18} color={colors.muted} />
-                  )}
-                </Pressable>
-              ))}
+              {group.tickets.map((ticket) => {
+                const display = getTicketDisplayState(ticket, group);
+                const openable = paid || display.cancelled;
+
+                return (
+                  <Pressable
+                    key={ticket.ma_ve}
+                    accessibilityRole="button"
+                    disabled={!openable}
+                    onPress={() => navigation.navigate('TicketDetail', { ticketId: ticket.ma_ve })}
+                    style={({ pressed }) => [
+                      styles.ticketRow,
+                      paid ? styles.ticketRowPaid : null,
+                      display.refunded ? styles.ticketRowRefunded : null,
+                      display.cancelled && !display.refunded ? styles.ticketRowCancelled : null,
+                      pressed && openable ? styles.pressed : null,
+                    ]}
+                  >
+                    <View style={styles.seatBadge}>
+                      <Text style={styles.seatText}>{ticket.ky_hieu_ghe}</Text>
+                    </View>
+                    <View style={styles.ticketInfo}>
+                      <Text style={styles.ticketName}>{ticket.ho_ten_khach}</Text>
+                      <Text
+                        style={[
+                          styles.ticketMeta,
+                          display.refunded ? styles.ticketMetaRefunded : null,
+                          display.cancelled && !display.refunded
+                            ? styles.ticketMetaCancelled
+                            : null,
+                        ]}
+                      >
+                        {display.cancelled
+                          ? display.label
+                          : `${display.label} · ${ticket.ten_tai_xe}`}
+                      </Text>
+                    </View>
+                    {display.cancelled ? (
+                      <Ionicons name="receipt-outline" size={20} color={colors.muted} />
+                    ) : paid ? (
+                      <Ionicons name="qr-code-outline" size={22} color={colors.brand} />
+                    ) : (
+                      <Ionicons name="lock-closed-outline" size={18} color={colors.muted} />
+                    )}
+                  </Pressable>
+                );
+              })}
             </View>
 
             {pending ? (
@@ -324,10 +369,41 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.muted,
   },
+  amountBox: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
   amount: {
     fontSize: 18,
     fontWeight: '800',
     color: colors.brand,
+  },
+  refundAmount: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.success,
+  },
+  reasonBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.warningSoft,
+    padding: spacing.md,
+  },
+  reasonContent: {
+    flex: 1,
+    gap: 2,
+  },
+  reasonLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.warning,
+  },
+  reasonText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.text,
   },
   ticketList: {
     gap: spacing.sm,
@@ -342,6 +418,12 @@ const styles = StyleSheet.create({
   },
   ticketRowPaid: {
     backgroundColor: colors.brandSoft,
+  },
+  ticketRowRefunded: {
+    backgroundColor: colors.successSoft,
+  },
+  ticketRowCancelled: {
+    backgroundColor: colors.dangerSoft,
   },
   seatBadge: {
     minWidth: 48,
@@ -371,6 +453,14 @@ const styles = StyleSheet.create({
   ticketMeta: {
     fontSize: 11,
     color: colors.muted,
+  },
+  ticketMetaRefunded: {
+    color: colors.success,
+    fontWeight: '800',
+  },
+  ticketMetaCancelled: {
+    color: colors.danger,
+    fontWeight: '800',
   },
   actions: {
     flexDirection: 'row',

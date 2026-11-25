@@ -56,6 +56,7 @@ export interface TripListFilters {
   startUtc: string | null;
   endUtc: string | null;
   pagination: Pagination;
+  orderBy?: 'driverPriority';
 }
 
 export interface CreateTripInput {

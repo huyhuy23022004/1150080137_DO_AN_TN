@@ -113,6 +113,18 @@ interface OrderTripRow extends RowDataPacket {
   thoi_gian_xuat_ben: string;
 }
 
+interface OrderTripDetailRow extends RowDataPacket {
+  ma_chuyen: number;
+  ma_tuyen: number;
+  ten_tuyen: string;
+  thoi_gian_xuat_ben: string;
+}
+
+interface StopNameRow extends RowDataPacket {
+  ma_diem_dung: number;
+  ten_diem_dung: string;
+}
+
 const ORDER_COLUMNS = `
   \`ma_don_ve\`, \`ma_dinh_danh_don\`, \`ma_khach_hang\`, \`ho_ten_khach\`,
   \`so_dien_thoai_khach\`, \`email_khach\`, \`ma_nhan_vien_ban\`, \`ma_chi_nhanh_ban\`,
@@ -193,11 +205,20 @@ function mapOrder(
   row: OrderRow,
   tickets: BookingTicketRecord[],
   payments: BookingPaymentRecord[],
+  trip?: OrderTripDetailRow | null,
+  stopNames: ReadonlyMap<number, string> = new Map(),
 ): BookingRecord {
   return {
     ma_don_ve: String(row.ma_don_ve),
     ma_dinh_danh_don: String(row.ma_dinh_danh_don),
     ma_chuyen: tickets[0]?.ma_chuyen ?? null,
+    ma_tuyen: trip ? Number(trip.ma_tuyen) : null,
+    ten_tuyen: trip ? String(trip.ten_tuyen) : null,
+    thoi_gian_khoi_hanh: trip
+      ? (toIsoUtc(trip.thoi_gian_xuat_ben) ?? String(trip.thoi_gian_xuat_ben))
+      : null,
+    ten_diem_don: stopNames.get(Number(row.ma_diem_don)) ?? null,
+    ten_diem_tra: stopNames.get(Number(row.ma_diem_tra)) ?? null,
     ma_khach_hang: row.ma_khach_hang === null ? null : String(row.ma_khach_hang),
     ho_ten_khach: String(row.ho_ten_khach),
     so_dien_thoai_khach: String(row.so_dien_thoai_khach),
@@ -544,7 +565,35 @@ export class BookingRepository implements BookingRepositoryPort {
       [id],
     );
 
-    return mapOrder(order, ticketRows.map(mapTicket), paymentRows.map(mapPayment));
+    const [tripRows] = await executor.execute<OrderTripDetailRow[]>(
+      `SELECT ct.\`ma_chuyen\`, c.\`ma_tuyen\`, t.\`ten_tuyen\`, c.\`thoi_gian_xuat_ben\`
+       FROM \`chi_tiet_ve\` ct
+       INNER JOIN \`chuyen_xe\` c ON c.\`ma_chuyen\` = ct.\`ma_chuyen\`
+       INNER JOIN \`tuyen_duong\` t ON t.\`ma_tuyen\` = c.\`ma_tuyen\`
+       WHERE ct.\`ma_don_ve\` = ?
+       ORDER BY ct.\`ma_ve\` ASC
+       LIMIT 1`,
+      [id],
+    );
+
+    const stopIds = [...new Set([Number(order.ma_diem_don), Number(order.ma_diem_tra)])];
+    const [stopRows] = await executor.execute<StopNameRow[]>(
+      `SELECT \`ma_diem_dung\`, \`ten_diem_dung\`
+       FROM \`diem_dung\`
+       WHERE \`ma_diem_dung\` IN (${placeholders(stopIds.length)})`,
+      stopIds,
+    );
+    const stopNames = new Map(
+      stopRows.map((stop) => [Number(stop.ma_diem_dung), String(stop.ten_diem_dung)]),
+    );
+
+    return mapOrder(
+      order,
+      ticketRows.map(mapTicket),
+      paymentRows.map(mapPayment),
+      tripRows[0] ?? null,
+      stopNames,
+    );
   }
 
   public async lockOrder(id: string, executor: DbExecutor): Promise<BookingRecord | null> {

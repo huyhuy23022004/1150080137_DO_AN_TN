@@ -1,7 +1,10 @@
 import { AuthService } from '../../src/modules/auth/auth.service';
+import { PasswordResetService } from '../../src/modules/auth/password-reset.service';
 import { TokenService, type TokenSettings } from '../../src/modules/auth/token.service';
 import { PasswordService } from '../../src/utils/password';
 import { FakeAuthRepository } from './fake-auth-repository';
+import { FakeMailService } from './fake-mail-service';
+import { FakePasswordResetRepository } from './fake-password-reset-repository';
 import { FakeLoginAttemptTracker, FakeRefreshTokenStore } from './fake-token-stores';
 
 export const TEST_TOKEN_SETTINGS: TokenSettings = {
@@ -20,6 +23,9 @@ export interface TestAuthContext {
   tokenService: TokenService;
   passwordService: PasswordService;
   authService: AuthService;
+  passwordResetRepository: FakePasswordResetRepository;
+  mailer: FakeMailService;
+  passwordResetService: PasswordResetService;
 }
 
 export function buildTestAuth(): TestAuthContext {
@@ -28,6 +34,8 @@ export function buildTestAuth(): TestAuthContext {
   const loginAttemptTracker = new FakeLoginAttemptTracker(5);
   const tokenService = new TokenService(TEST_TOKEN_SETTINGS);
   const passwordService = new PasswordService(4);
+  const passwordResetRepository = new FakePasswordResetRepository();
+  const mailer = new FakeMailService();
 
   const authService = new AuthService({
     repository,
@@ -37,6 +45,18 @@ export function buildTestAuth(): TestAuthContext {
     passwordService,
     refreshTtlSeconds: TEST_TOKEN_SETTINGS.refreshTtlSeconds,
   });
+  const passwordResetService = new PasswordResetService({
+    authRepository: repository,
+    repository: passwordResetRepository,
+    refreshTokenStore,
+    loginAttemptTracker,
+    passwordService,
+    mailer,
+    otpSecret: 'test_password_reset_otp_secret_at_least_32_chars',
+    otpTtlMinutes: 15,
+    otpMaxAttempts: 5,
+    otpResendSeconds: 60,
+  });
 
   return {
     repository,
@@ -45,5 +65,8 @@ export function buildTestAuth(): TestAuthContext {
     tokenService,
     passwordService,
     authService,
+    passwordResetRepository,
+    mailer,
+    passwordResetService,
   };
 }

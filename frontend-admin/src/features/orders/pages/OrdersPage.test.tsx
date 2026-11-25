@@ -29,8 +29,8 @@ vi.mock('../hooks', () => ({
           tinh_di: 'TP.HCM',
           tinh_den: 'Lam Dong',
           thoi_gian_xuat_ben: '2026-10-24T01:00:00.000Z',
-          danh_sach_ghe: ['A01', 'A02'],
-          so_ve: 2,
+          danh_sach_ghe: ['A01', 'A02', 'A03', 'A04', 'A05'],
+          so_ve: 5,
           tong_tien: '500000.00',
           trang_thai_don: 'CHO_THANH_TOAN',
           phuong_thuc_thanh_toan: 'TIEN_MAT',
@@ -51,6 +51,11 @@ vi.mock('../hooks', () => ({
       ma_don_ve: 'DV001',
       ma_dinh_danh_don: 'BK001',
       ma_chuyen: 101,
+      ma_tuyen: 1,
+      ten_tuyen: 'Sai Gon - Da Lat',
+      thoi_gian_khoi_hanh: '2026-10-24T01:00:00.000Z',
+      ten_diem_don: 'Ben xe Mien Tay',
+      ten_diem_tra: 'Ben xe Da Lat',
       ma_khach_hang: null,
       ho_ten_khach: 'Nguyen Van A',
       so_dien_thoai_khach: '0901234567',
@@ -105,10 +110,19 @@ describe('OrdersPage', () => {
     expect(await screen.findByText('BK001')).toBeInTheDocument();
     expect(screen.getByText('Nguyen Van A')).toBeInTheDocument();
     expect(screen.getByText('0901234567')).toBeInTheDocument();
+    expect(screen.getByText('A01, A02')).toBeInTheDocument();
+    expect(screen.getByText('+3 vé')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Xem/ }));
 
-    expect(await screen.findByText(/#101/)).toBeInTheDocument();
+    expect(
+      await screen.findByText('Sai Gon - Da Lat · 24/10/2026 08:00 (#101)'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Ben xe Mien Tay')).toBeInTheDocument();
+    expect(screen.getByText('Ben xe Da Lat')).toBeInTheDocument();
+    expect(screen.getByText('Mã vé: VE001')).toBeInTheDocument();
+    expect(screen.getByText('Còn hiệu lực')).toBeInTheDocument();
+    expect(screen.getByText('Chưa lên xe')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Thu ti/ })).toBeInTheDocument();
   });
 });

@@ -5,8 +5,11 @@ import { PasswordService } from './utils/password';
 import { AuthRepository } from './modules/auth/auth.repository';
 import { AuthService } from './modules/auth/auth.service';
 import { RedisLoginAttemptTracker } from './modules/auth/login-attempt.tracker';
+import { PasswordResetRepository } from './modules/auth/password-reset.repository';
+import { PasswordResetService } from './modules/auth/password-reset.service';
 import { RedisRefreshTokenStore } from './modules/auth/refresh-token.store';
 import { TokenService } from './modules/auth/token.service';
+import { createMailService } from './modules/notifications/mail.service';
 import { BookingRepository } from './modules/bookings/bookings.repository';
 import { BookingService } from './modules/bookings/bookings.service';
 import { RedisBookingIdempotencyStore } from './modules/bookings/booking-idempotency.store';
@@ -51,6 +54,20 @@ export const loginAttemptTracker = new RedisLoginAttemptTracker(
   config.security.loginMaxFailedAttempts,
   config.security.loginLockSeconds,
 );
+export const mailService = createMailService(config.mail);
+export const passwordResetRepository = new PasswordResetRepository();
+export const passwordResetService = new PasswordResetService({
+  authRepository,
+  repository: passwordResetRepository,
+  refreshTokenStore,
+  loginAttemptTracker,
+  passwordService,
+  mailer: mailService,
+  otpSecret: config.passwordReset.otpSecret,
+  otpTtlMinutes: config.passwordReset.otpTtlMinutes,
+  otpMaxAttempts: config.passwordReset.otpMaxAttempts,
+  otpResendSeconds: config.passwordReset.otpResendSeconds,
+});
 
 export const authService = new AuthService({
   repository: authRepository,

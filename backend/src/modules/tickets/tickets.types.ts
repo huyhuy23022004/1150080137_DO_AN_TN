@@ -22,6 +22,9 @@ export interface TicketRecord {
   thoi_gian_soat_ve: string | null;
   tai_xe_soat_ve: string | null;
   trang_thai_ve: string;
+  so_tien_hoan: string;
+  ly_do_hoan: string | null;
+  thoi_gian_hoan: string | null;
   ma_khach_hang: string | null;
   ho_ten_khach: string;
   so_dien_thoai_khach: string;

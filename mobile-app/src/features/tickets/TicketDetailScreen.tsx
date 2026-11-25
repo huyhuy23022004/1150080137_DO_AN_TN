@@ -14,7 +14,7 @@ import type { AppStackParamList } from '../../navigation/types';
 import { colors, radius, spacing } from '../../theme/colors';
 import type { Ticket, TicketQr } from '../../types/ticket';
 import { formatCurrency, formatDate, formatDateTime, formatTime } from '../../utils/format';
-import { TICKET_STATUS_LABELS } from '../../utils/status';
+import { getTicketDisplayState } from '../../utils/tickets';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'TicketDetail'>;
 
@@ -104,12 +104,14 @@ export function TicketDetailScreen({ route, navigation }: Props) {
     return <ErrorView message={error ?? 'Không tìm thấy vé.'} />;
   }
 
-  const checkedIn = ticket.trang_thai_soat_ve === 'DA_LEN_XE';
+  const display = getTicketDisplayState(ticket);
+  const checkedIn = display.checkedIn;
   const canRefund =
     ticket.trang_thai_don === 'DA_THANH_TOAN' &&
     ticket.trang_thai_ve === 'HIEU_LUC' &&
     ticket.trang_thai_chuyen === 'SAP_CHAY' &&
-    !checkedIn;
+    !display.cancelled &&
+    !display.checkedIn;
 
   const confirmRefund = () => {
     Alert.alert(
@@ -163,19 +165,63 @@ export function TicketDetailScreen({ route, navigation }: Props) {
         <Text style={styles.heroMeta}>
           {formatTime(ticket.thoi_gian_xuat_ben)} · {formatDate(ticket.thoi_gian_xuat_ben)}
         </Text>
-        <View style={[styles.statusPill, checkedIn ? styles.statusPillChecked : null]}>
+        <View
+          style={[
+            styles.statusPill,
+            display.refunded
+              ? styles.statusPillRefunded
+              : display.cancelled
+                ? styles.statusPillCancelled
+                : checkedIn
+                  ? styles.statusPillChecked
+                  : null,
+          ]}
+        >
           <Ionicons
-            name={checkedIn ? 'checkmark-circle' : 'time-outline'}
+            name={
+              display.cancelled ? 'close-circle' : checkedIn ? 'checkmark-circle' : 'time-outline'
+            }
             size={14}
-            color={checkedIn ? colors.success : colors.warning}
+            color={
+              display.refunded
+                ? colors.success
+                : display.cancelled
+                  ? colors.danger
+                  : checkedIn
+                    ? colors.success
+                    : colors.warning
+            }
           />
-          <Text style={[styles.statusText, checkedIn ? styles.statusTextChecked : null]}>
-            {TICKET_STATUS_LABELS[ticket.trang_thai_soat_ve]}
+          <Text
+            style={[
+              styles.statusText,
+              display.refunded
+                ? styles.statusTextRefunded
+                : display.cancelled
+                  ? styles.statusTextCancelled
+                  : checkedIn
+                    ? styles.statusTextChecked
+                    : null,
+            ]}
+          >
+            {display.label}
           </Text>
         </View>
       </View>
 
-      {checkedIn ? (
+      {display.cancelled ? (
+        <InlineNotice
+          tone={display.refunded ? 'success' : 'warning'}
+          message={[
+            display.label,
+            display.refundAmount > 0 ? `Số tiền hoàn: ${formatCurrency(display.refundAmount)}` : '',
+            ticket.ly_do_hoan ? `Lý do: ${ticket.ly_do_hoan}` : '',
+            'Mã QR của vé này không còn hiệu lực.',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        />
+      ) : checkedIn ? (
         <InlineNotice
           tone="success"
           message={`Vé đã được soát${
@@ -184,27 +230,29 @@ export function TicketDetailScreen({ route, navigation }: Props) {
         />
       ) : null}
 
-      <View style={styles.qrCard}>
-        <Text style={styles.qrTitle}>Mã QR lên xe</Text>
-        <Text style={styles.qrHint}>Đưa mã này cho tài xế để soát vé khi lên xe.</Text>
+      {!display.cancelled ? (
+        <View style={styles.qrCard}>
+          <Text style={styles.qrTitle}>Mã QR lên xe</Text>
+          <Text style={styles.qrHint}>Đưa mã này cho tài xế để soát vé khi lên xe.</Text>
 
-        {qr ? (
-          <View style={styles.qrFrame}>
-            <Image source={{ uri: qr.qr_data_url }} style={styles.qrImage} resizeMode="contain" />
-          </View>
-        ) : (
-          <View style={styles.qrPlaceholder}>
-            <Ionicons name="qr-code-outline" size={54} color={colors.muted} />
-            <Text style={styles.qrPlaceholderText}>
-              {qrError ?? 'Mã QR chưa sẵn sàng. Vui lòng thử lại sau.'}
-            </Text>
-          </View>
-        )}
+          {qr ? (
+            <View style={styles.qrFrame}>
+              <Image source={{ uri: qr.qr_data_url }} style={styles.qrImage} resizeMode="contain" />
+            </View>
+          ) : (
+            <View style={styles.qrPlaceholder}>
+              <Ionicons name="qr-code-outline" size={54} color={colors.muted} />
+              <Text style={styles.qrPlaceholderText}>
+                {qrError ?? 'Mã QR chưa sẵn sàng. Vui lòng thử lại sau.'}
+              </Text>
+            </View>
+          )}
 
-        <Text style={styles.qrToken} selectable>
-          {ticket.ma_qr_kiem_tra}
-        </Text>
-      </View>
+          <Text style={styles.qrToken} selectable>
+            {ticket.ma_qr_kiem_tra}
+          </Text>
+        </View>
+      ) : null}
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Thông tin chuyến đi</Text>
@@ -315,6 +363,12 @@ const styles = StyleSheet.create({
   statusPillChecked: {
     backgroundColor: colors.successSoft,
   },
+  statusPillRefunded: {
+    backgroundColor: colors.successSoft,
+  },
+  statusPillCancelled: {
+    backgroundColor: colors.dangerSoft,
+  },
   statusText: {
     fontSize: 11,
     fontWeight: '800',
@@ -322,6 +376,12 @@ const styles = StyleSheet.create({
   },
   statusTextChecked: {
     color: colors.success,
+  },
+  statusTextRefunded: {
+    color: colors.success,
+  },
+  statusTextCancelled: {
+    color: colors.danger,
   },
   qrCard: {
     backgroundColor: colors.surface,

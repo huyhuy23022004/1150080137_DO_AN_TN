@@ -23,6 +23,9 @@ interface TicketRow extends RowDataPacket {
   thoi_gian_soat_ve: string | null;
   tai_xe_soat_ve: string | number | null;
   trang_thai_ve: string;
+  so_tien_hoan: string;
+  ly_do_hoan: string | null;
+  thoi_gian_hoan: string | null;
   ma_khach_hang: string | number | null;
   ho_ten_khach: string;
   so_dien_thoai_khach: string;
@@ -68,7 +71,8 @@ const TICKET_SELECT = `
   SELECT ct.\`ma_ve\`, ct.\`ma_don_ve\`, d.\`ma_dinh_danh_don\`, ct.\`ma_chuyen\`,
          ct.\`ma_ghe\`, ct.\`ky_hieu_ghe\`, ct.\`gia_ve\`, ct.\`ma_qr_kiem_tra\`,
          ct.\`trang_thai_soat_ve\`, ct.\`thoi_gian_soat_ve\`, ct.\`tai_xe_soat_ve\`,
-         ct.\`trang_thai_ve\`, d.\`ma_khach_hang\`, d.\`ho_ten_khach\`,
+         ct.\`trang_thai_ve\`, d.\`so_tien_hoan\`, d.\`ly_do_hoan\`, d.\`thoi_gian_hoan\`,
+         d.\`ma_khach_hang\`, d.\`ho_ten_khach\`,
          d.\`so_dien_thoai_khach\`, d.\`email_khach\`, d.\`ma_chi_nhanh_ban\`,
          d.\`trang_thai_don\`, d.\`thoi_gian_tao\`, c.\`thoi_gian_xuat_ben\`,
          c.\`trang_thai\` AS \`trang_thai_chuyen\`, c.\`ma_tai_xe\`,
@@ -96,6 +100,9 @@ function mapTicket(row: TicketRow): TicketRecord {
     thoi_gian_soat_ve: toIsoUtc(row.thoi_gian_soat_ve),
     tai_xe_soat_ve: row.tai_xe_soat_ve === null ? null : String(row.tai_xe_soat_ve),
     trang_thai_ve: String(row.trang_thai_ve),
+    so_tien_hoan: String(row.so_tien_hoan ?? '0'),
+    ly_do_hoan: row.ly_do_hoan === null ? null : String(row.ly_do_hoan),
+    thoi_gian_hoan: toIsoUtc(row.thoi_gian_hoan),
     ma_khach_hang: row.ma_khach_hang === null ? null : String(row.ma_khach_hang),
     ho_ten_khach: String(row.ho_ten_khach),
     so_dien_thoai_khach: String(row.so_dien_thoai_khach),

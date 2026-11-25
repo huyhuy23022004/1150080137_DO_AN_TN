@@ -65,7 +65,7 @@ export function RegisterScreen() {
       register({
         ho_va_ten: form.ho_va_ten.trim(),
         so_dien_thoai: normalizeVietnamesePhone(form.so_dien_thoai),
-        email: form.email.trim() || undefined,
+        email: form.email.trim(),
         mat_khau: form.mat_khau,
         xac_nhan_mat_khau: form.xac_nhan_mat_khau,
       }),
@@ -121,7 +121,7 @@ export function RegisterScreen() {
         />
 
         <TextField
-          label="Email (không bắt buộc)"
+          label="Email"
           placeholder="ban@example.com"
           value={form.email}
           onChangeText={(value) => updateField('email', value)}
@@ -130,6 +130,7 @@ export function RegisterScreen() {
           autoComplete="email"
           textContentType="emailAddress"
           error={fieldError('email')}
+          hint="Dùng để nhận mã OTP khi quên mật khẩu."
           testID="register-email"
         />
 

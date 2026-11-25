@@ -97,6 +97,7 @@ export function AdminLayout() {
   return (
     <Layout>
       <Sider
+        className="admin-sider"
         collapsible
         collapsed={collapsed}
         trigger={null}
@@ -106,7 +107,7 @@ export function AdminLayout() {
         onBreakpoint={setCollapsed}
       >
         <div className="brand-block" style={{ padding: collapsed ? '20px 12px' : '20px 20px' }}>
-          <span className="brand-mark">F</span>
+          <span className="brand-mark">M</span>
           {!collapsed && (
             <div>
               <p className="brand-title">Mikey Bus</p>
@@ -166,7 +167,7 @@ export function AdminLayout() {
           <Outlet />
         </Content>
 
-        <Footer style={{ textAlign: 'center', color: '#98a2b3', fontSize: 12 }}>
+        <Footer style={{ textAlign: 'center', color: '#475467', fontSize: 12 }}>
           Mikey Bus Admin © {new Date().getFullYear()}
         </Footer>
       </Layout>

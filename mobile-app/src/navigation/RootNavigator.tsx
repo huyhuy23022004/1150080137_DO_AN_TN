@@ -16,6 +16,7 @@ import { PaymentWebViewScreen } from '../features/bookings/PaymentWebViewScreen'
 import { DriverHomeScreen } from '../features/driver/DriverHomeScreen';
 import { DriverTripDetailScreen } from '../features/driver/DriverTripDetailScreen';
 import { ScanTicketScreen } from '../features/driver/ScanTicketScreen';
+import { ForgotPasswordScreen } from '../features/auth/ForgotPasswordScreen';
 import { ChangePasswordScreen } from '../features/profile/ChangePasswordScreen';
 import { EditProfileScreen } from '../features/profile/EditProfileScreen';
 import { ProfileScreen } from '../features/profile/ProfileScreen';
@@ -79,6 +80,11 @@ function GuestNavigator() {
       <RootStack.Screen
         name="Register"
         component={RegisterScreen}
+        options={{ headerShown: false }}
+      />
+      <RootStack.Screen
+        name="ForgotPassword"
+        component={ForgotPasswordScreen}
         options={{ headerShown: false }}
       />
     </RootStack.Navigator>

@@ -42,8 +42,11 @@ REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 ADMIN_PHONE=0900000000
 ADMIN_PASSWORD=Admin@123456
+ADMIN_EMAIL=admin@mikeybus.vn
 SEED_DEMO_DATA=true
 ```
+
+Để test quên mật khẩu bằng email thật, điền thêm `SMTP_*` trong `backend/.env` bằng Gmail App Password. Nếu để trống ở development, OTP sẽ được log ra console backend.
 
 Kiểm tra: `http://localhost:3000/livez` và `http://localhost:3000/healthz`.
 
@@ -86,17 +89,17 @@ npm start
 
 Mật khẩu chung: `Admin@123456`.
 
-| Số điện thoại | Vai trò              | Ghi chú           |
-| ------------- | -------------------- | ----------------- |
-| `0900000000`  | `QUAN_TRI_VIEN`      | Quản trị hệ thống |
-| `0901000008`  | `QUAN_TRI_VIEN`      | Quản trị hệ thống |
-| `0901000003`  | `QUAN_LY_CHI_NHANH`  | PV_MIEN_TAY       |
-| `0901000004`  | `NHAN_VIEN_PHONG_VE` | PV_MIEN_TAY       |
-| `0901000005`  | `NHAN_VIEN_PHONG_VE` | PV_LE_HONG_PHONG  |
-| `0901000006`  | `DIEU_HANH`          | PV_MIEN_TAY       |
-| `0901000001`  | `TAI_XE`             | Mobile tài xế     |
-| `0901000002`  | `TAI_XE`             | Mobile tài xế     |
-| `0901000007`  | `KHACH_HANG`         | Mobile hành khách |
+| Số điện thoại | Email demo                          | Vai trò              | Ghi chú           |
+| ------------- | ----------------------------------- | -------------------- | ----------------- |
+| `0900000000`  | `admin@mikeybus.vn`                 | `QUAN_TRI_VIEN`      | Quản trị hệ thống |
+| `0901000008`  | `admin.demo@mikeybus.vn`            | `QUAN_TRI_VIEN`      | Quản trị hệ thống |
+| `0901000003`  | `quanly.mientay@mikeybus.vn`        | `QUAN_LY_CHI_NHANH`  | PV_MIEN_TAY       |
+| `0901000004`  | `nhanvien.mientay@mikeybus.vn`      | `NHAN_VIEN_PHONG_VE` | PV_MIEN_TAY       |
+| `0901000005`  | `nhanvien.lehongphong@mikeybus.vn`  | `NHAN_VIEN_PHONG_VE` | PV_LE_HONG_PHONG  |
+| `0901000006`  | `dieuhanh@mikeybus.vn`              | `DIEU_HANH`          | PV_MIEN_TAY       |
+| `0901000001`  | `taixe.nguyenvantai@mikeybus.vn`    | `TAI_XE`             | Mobile tài xế     |
+| `0901000002`  | `taixe.tranminhphuc@mikeybus.vn`    | `TAI_XE`             | Mobile tài xế     |
+| `0901000007`  | `khachhang.hoanganh@mikeybus.vn`    | `KHACH_HANG`         | Mobile hành khách |
 
 Chỉ dùng tài khoản demo cho môi trường local; đổi mật khẩu và secret trước khi triển khai thật.
 
@@ -111,12 +114,13 @@ Chỉ dùng tài khoản demo cho môi trường local; đổi mật khẩu và 
 - Thống kê doanh thu ngày/tháng/năm, doanh thu gộp/hoàn/thuần, báo cáo tài chính.
 - Xuất Excel báo cáo, danh sách chuyến và bảng lương.
 - Ca làm việc, cấu hình lương, tính lương, điều chỉnh, chi trả/khóa bảng lương.
+- Quên/đặt lại mật khẩu bằng OTP 6 số qua email cho Mobile và Web Admin.
 - RBAC 6 vai trò, phân quyền theo chi nhánh, refresh token rotation.
 
 ## Cơ sở dữ liệu
 
-- 16 bảng nghiệp vụ.
-- Migration: `backend/database/migrations/001_init.sql` → `005_payroll_config.sql`.
+- 17 bảng nghiệp vụ.
+- Migration: `backend/database/migrations/001_init.sql` → `006_password_reset_otp.sql`.
 - Seed: `backend/database/seeds/001_base_data.sql`.
 - Chạy lại: `npm run db:migrate`, `npm run db:seed` hoặc `npm run db:setup`.
 

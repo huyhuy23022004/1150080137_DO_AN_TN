@@ -41,7 +41,7 @@ export interface CreateUserInput {
 export interface RegisterInput {
   ho_va_ten: string;
   so_dien_thoai: string;
-  email?: string | null;
+  email: string;
   mat_khau: string;
   xac_nhan_mat_khau: string;
 }
@@ -79,6 +79,7 @@ export interface AuthSession {
 export interface AuthRepositoryPort {
   findRoleByName(roleName: string): Promise<RoleRecord | null>;
   findUserByPhone(phone: string): Promise<AuthUserRecord | null>;
+  findUserByEmail(email: string): Promise<AuthUserRecord | null>;
   findUserById(userId: string): Promise<AuthUserRecord | null>;
   phoneExists(phone: string, excludeUserId?: string): Promise<boolean>;
   emailExists(email: string, excludeUserId?: string): Promise<boolean>;

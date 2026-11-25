@@ -434,6 +434,7 @@ export class TripService {
       startUtc: query.tu_ngay ? vietnamDayRange(query.tu_ngay).start : null,
       endUtc: query.den_ngay ? vietnamDayRange(query.den_ngay).end : null,
       pagination,
+      orderBy: 'driverPriority',
     };
 
     const result = await this.repository.list(filters);

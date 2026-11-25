@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  type ScrollViewInstance,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -22,6 +23,7 @@ interface ScreenProps {
   testID?: string;
   refreshing?: boolean;
   onRefresh?: () => void;
+  scrollViewRef?: RefObject<ScrollViewInstance | null>;
 }
 
 export function Screen({
@@ -35,9 +37,11 @@ export function Screen({
   testID,
   refreshing = false,
   onRefresh,
+  scrollViewRef,
 }: ScreenProps) {
   const content = scroll ? (
     <ScrollView
+      ref={scrollViewRef}
       testID={testID}
       contentContainerStyle={[padded ? styles.padded : null, contentContainerStyle]}
       keyboardShouldPersistTaps="handled"

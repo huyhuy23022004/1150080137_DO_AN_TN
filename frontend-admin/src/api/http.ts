@@ -5,7 +5,13 @@ import { getAccessToken, notifyUnauthorized, setAccessToken } from './token';
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1';
 
-const AUTH_ENDPOINTS_WITHOUT_REFRESH = ['/auth/login', '/auth/register', '/auth/refresh'];
+const AUTH_ENDPOINTS_WITHOUT_REFRESH = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
 
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;

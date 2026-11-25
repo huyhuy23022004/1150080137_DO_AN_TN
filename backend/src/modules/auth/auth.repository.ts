@@ -95,6 +95,15 @@ export class AuthRepository implements AuthRepositoryPort {
     return row ? mapUserRow(row) : null;
   }
 
+  public async findUserByEmail(email: string): Promise<AuthUserRecord | null> {
+    const [rows] = await pool.execute<UserRow[]>(`${USER_SELECT} WHERE u.\`email\` = ? LIMIT 1`, [
+      email,
+    ]);
+
+    const row = rows[0];
+    return row ? mapUserRow(row) : null;
+  }
+
   public async findUserById(userId: string): Promise<AuthUserRecord | null> {
     const [rows] = await pool.execute<UserRow[]>(
       `${USER_SELECT} WHERE u.\`ma_nguoi_dung\` = ? LIMIT 1`,

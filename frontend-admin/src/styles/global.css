@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   font-family: 'Inter', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   color: #1f2937;
   background: #f4f5f7;
@@ -31,6 +31,33 @@ a {
 
 .ant-layout {
   min-height: 100vh;
+}
+
+@media (min-width: 992px) {
+  .admin-sider.ant-layout-sider {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    align-self: flex-start;
+    overflow: hidden;
+  }
+
+  .admin-sider .ant-layout-sider-children {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .admin-sider .brand-block {
+    flex: 0 0 auto;
+  }
+
+  .admin-sider .ant-menu {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
 }
 
 .full-page-center {
@@ -147,7 +174,7 @@ a {
 }
 
 .user-role {
-  color: #667085;
+  color: #475467;
   font-size: 11px;
 }
 
@@ -298,7 +325,7 @@ a {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 2px rgb(16 24 40 / 8%);
-  color: #667085;
+  color: #475467;
   cursor: pointer;
   font-size: 14px;
   line-height: 1;
@@ -320,7 +347,7 @@ a {
 
 .table-subtext {
   margin-top: 2px;
-  color: #667085;
+  color: #475467;
   font-size: 12px;
 }
 
@@ -335,7 +362,7 @@ a {
 
 .route-stop-heading {
   padding: 0 0 6px;
-  color: #667085;
+  color: #475467;
   font-size: 12px;
   font-weight: 600;
 }
@@ -598,5 +625,155 @@ a {
 
   .user-meta {
     display: none;
+  }
+}
+
+.dashboard-chart .recharts-wrapper,
+.dashboard-chart .recharts-surface,
+.dashboard-chart svg:focus,
+.dashboard-chart [tabindex]:focus,
+.dashboard-chart [tabindex]:focus-visible {
+  outline: none !important;
+}
+
+.dashboard-page-header .page-header {
+  margin-bottom: 0;
+}
+
+.dashboard-kpi-card {
+  height: 100%;
+}
+
+.dashboard-kpi-card .ant-statistic-title {
+  min-height: 22px;
+}
+
+.dashboard-kpi-card .ant-statistic-content-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dashboard-kpi-card.is-emphasis {
+  border-color: #f7c7ae;
+  border-top: 3px solid #f26522;
+  background: linear-gradient(180deg, #fff8f3 0%, #fff 62%);
+}
+
+.dashboard-kpi-card.is-emphasis .ant-statistic-title {
+  color: #9a3412;
+}
+
+.dashboard-finance-grid .dashboard-finance-stat {
+  height: 100%;
+  padding: 14px 16px;
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  background: #fcfcfd;
+}
+
+.dashboard-finance-stat .ant-statistic-content-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dashboard-finance-stat.is-emphasis {
+  border-color: #f7c7ae;
+  background: #fff8f3;
+}
+
+.dashboard-finance-stat.is-emphasis .ant-statistic-title {
+  color: #9a3412;
+}
+
+.dashboard-table .ant-table-thead > tr > th {
+  background: #fafafa;
+  font-weight: 600;
+}
+
+.dashboard-table .ant-table-tbody > tr > td {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.dashboard-table .ant-table-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 1200px) and (max-width: 1399px) {
+  .dashboard-kpi-card .ant-statistic-title {
+    min-height: 40px;
+  }
+
+  .dashboard-kpi-card .ant-statistic-content-value {
+    font-size: 21px !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .dashboard-toolbar {
+    align-items: stretch;
+  }
+
+  .dashboard-filter-controls,
+  .dashboard-filter-actions {
+    display: flex;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .dashboard-filter-controls > .ant-space-item,
+  .dashboard-filter-actions > .ant-space-item {
+    width: 100%;
+  }
+
+  .dashboard-filter-controls .ant-picker,
+  .dashboard-filter-controls .ant-select {
+    width: 100% !important;
+  }
+
+  .dashboard-filter-actions .ant-btn,
+  .dashboard-filter-actions .dashboard-range-label {
+    width: 100%;
+  }
+
+  .dashboard-filter-actions .ant-btn {
+    justify-content: center;
+  }
+}
+
+/* Độ tương phản cao cho máy chiếu và bản in báo cáo */
+.ant-table-thead > tr > th,
+.ant-form-item-label > label {
+  color: #101828 !important;
+  font-weight: 600;
+}
+
+.ant-typography-secondary,
+.ant-statistic-title,
+.ant-card-meta-description,
+.page-header-description,
+.ant-form-item-extra {
+  color: #344054 !important;
+}
+
+.ant-layout-footer {
+  color: #475467 !important;
+}
+
+.recharts-cartesian-axis-tick-value {
+  fill: #344054 !important;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.recharts-legend-item-text {
+  color: #344054 !important;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+@media (max-width: 1440px) {
+  .table-compact .ant-table-cell {
+    padding: 10px 12px !important;
   }
 }

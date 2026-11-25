@@ -14,6 +14,7 @@ import {
   Col,
   DatePicker,
   Empty,
+  Grid,
   Row,
   Select,
   Skeleton,
@@ -26,7 +27,17 @@ import {
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { type ReactNode, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { PageHeader } from '@/components/common/PageHeader';
 import { statisticsApi } from '@/api/endpoints/statistics';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { downloadBlob } from '@/lib/download';
@@ -54,6 +65,8 @@ type DateRange = [Dayjs, Dayjs];
 interface TooltipEntry {
   value?: number | string | ReadonlyArray<number | string>;
   dataKey?: string | number;
+  name?: string;
+  color?: string;
 }
 
 interface RevenueTooltipProps {
@@ -62,12 +75,28 @@ interface RevenueTooltipProps {
   label?: string | number;
 }
 
+const CHART_Y_AXIS_WIDTH = 72;
+
+const FINANCE_TOOLTIP_ROWS = [
+  {
+    dataKey: 'loi_nhuan_truoc_thue',
+    name: 'Lợi nhuận trước thuế',
+    color: '#7a5af8',
+  },
+  {
+    dataKey: 'loi_nhuan_sau_thue',
+    name: 'Lợi nhuận sau thuế',
+    color: '#12b76a',
+  },
+] as const;
+
 interface KpiCardProps {
   title: string;
   value: string | number;
   icon: ReactNode;
   color: string;
   loading: boolean;
+  emphasis?: boolean;
 }
 
 function RevenueTooltip({ active, payload, label }: RevenueTooltipProps) {
@@ -90,15 +119,90 @@ function RevenueTooltip({ active, payload, label }: RevenueTooltipProps) {
         padding: '8px 12px',
       }}
     >
-      <div style={{ color: '#475467', fontSize: 12, marginBottom: 4 }}>{label}</div>
+      <div style={{ color: '#344054', fontSize: 12, marginBottom: 4 }}>{label}</div>
       <div style={{ color: '#101828', fontWeight: 600 }}>{formatCurrency(amount)}</div>
     </div>
   );
 }
 
-function KpiCard({ title, value, icon, color, loading }: KpiCardProps) {
+function FinanceTooltip({ active, payload, label }: RevenueTooltipProps) {
+  if (!active || !payload || payload.length === 0) {
+    return null;
+  }
+
   return (
-    <Card className="page-card" styles={{ body: { padding: 20 } }}>
+    <div
+      style={{
+        background: '#fff',
+        border: '1px solid #eaecf0',
+        borderRadius: 8,
+        boxShadow: '0 8px 24px rgba(16, 24, 40, 0.12)',
+        padding: '8px 12px',
+      }}
+    >
+      <div style={{ color: '#344054', fontSize: 12, marginBottom: 6 }}>{label}</div>
+      {FINANCE_TOOLTIP_ROWS.map((row) => {
+        const entry = payload.find((item) => item.dataKey === row.dataKey);
+        const rawValue = entry?.value;
+
+        return (
+          <div
+            key={row.dataKey}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              marginTop: 4,
+              fontSize: 13,
+            }}
+          >
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                backgroundColor: row.color,
+                flex: '0 0 auto',
+              }}
+            />
+            <span style={{ color: '#344054' }}>{row.name}:</span>
+            <span style={{ color: '#101828', fontWeight: 600 }}>
+              {formatCurrency(
+                typeof rawValue === 'number' || typeof rawValue === 'string' ? rawValue : undefined,
+              )}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function shortRouteLabel(value: string): string {
+  return value
+    .replace(/^TP\. Hồ Chí Minh - /, 'TP.HCM - ')
+    .replace('TP.HCM - Bà Rịa - Vũng Tàu', 'TP.HCM - Vũng Tàu')
+    .replace(/\s*\([^)]*\)$/, '');
+}
+
+function compactRouteLabel(value: string): string {
+  return shortRouteLabel(value).replace(/^TP\.HCM - /, '');
+}
+
+function compactBranchLabel(value: string): string {
+  return value
+    .replace(/^Phòng vé\s+/, '')
+    .replace(/^Chi nhánh\s+/, '')
+    .replace(/^Bến xe\s+/, 'BX ');
+}
+
+function KpiCard({ title, value, icon, color, loading, emphasis = false }: KpiCardProps) {
+  return (
+    <Card
+      className={`page-card dashboard-kpi-card${emphasis ? ' is-emphasis' : ''}`}
+      style={{ height: '100%' }}
+      styles={{ body: { padding: 20, height: '100%' } }}
+    >
       {loading ? (
         <Skeleton active title={false} paragraph={{ rows: 2 }} />
       ) : (
@@ -132,6 +236,8 @@ export function DashboardPage() {
   const [groupBy, setGroupBy] = useState<'day' | 'month' | 'year'>('day');
   const [branchId, setBranchId] = useState<number | undefined>();
   const [exporting, setExporting] = useState(false);
+  const screens = Grid.useBreakpoint();
+  const isCompactChart = !screens.md;
 
   const canFilterBranch = user ? !isBranchScopedRole(user.ten_vai_tro) : false;
 
@@ -186,7 +292,7 @@ export function DashboardPage() {
       render: (_value, record) => (
         <div>
           <div style={{ fontWeight: 500 }}>{record.ten_tuyen}</div>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text style={{ color: '#475467', fontSize: 12 }}>
             {record.tinh_di} → {record.tinh_den}
           </Typography.Text>
         </div>
@@ -310,9 +416,16 @@ export function DashboardPage() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Card className="page-card" styles={{ body: { padding: 16 } }}>
-        <div className="toolbar" style={{ marginBottom: 0 }}>
-          <Space wrap size={12}>
+      <div className="dashboard-page-header">
+        <PageHeader
+          title="Tổng quan vận hành"
+          description="Doanh thu, lợi nhuận và hiệu quả khai thác theo kỳ báo cáo."
+        />
+      </div>
+
+      <Card className="page-card dashboard-filter-card" styles={{ body: { padding: 16 } }}>
+        <div className="toolbar dashboard-toolbar" style={{ marginBottom: 0 }}>
+          <Space wrap size={12} className="dashboard-filter-controls">
             <RangePicker
               value={range}
               allowClear={false}
@@ -356,8 +469,10 @@ export function DashboardPage() {
             )}
           </Space>
 
-          <Space>
-            <Typography.Text type="secondary">{rangeLabel}</Typography.Text>
+          <Space className="dashboard-filter-actions">
+            <Typography.Text type="secondary" className="dashboard-range-label">
+              {rangeLabel}
+            </Typography.Text>
             <Button
               icon={<DownloadOutlined />}
               loading={exporting}
@@ -396,8 +511,9 @@ export function DashboardPage() {
             title="Doanh thu thuần"
             value={formatCurrency(summary?.doanh_thu_thuan)}
             icon={<CheckCircleOutlined />}
-            color="#12b76a"
+            color="#087443"
             loading={timeQuery.isPending}
+            emphasis
           />
         </Col>
         <Col xs={24} sm={12} xl={6}>
@@ -427,15 +543,22 @@ export function DashboardPage() {
         ) : timeData.length === 0 ? (
           <Empty description="Chưa có dữ liệu trong khoảng thời gian này" />
         ) : (
-          <ResponsiveContainer width="100%" height={300}>
+          <ResponsiveContainer width="100%" height={300} className="dashboard-chart">
             <BarChart data={timeData} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eaecf0" />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
+              <XAxis
+                dataKey="label"
+                interval="preserveStartEnd"
+                minTickGap={16}
+                tickLine={false}
+                axisLine={false}
+                fontSize={12}
+              />
               <YAxis
                 tickLine={false}
                 axisLine={false}
                 fontSize={12}
-                width={64}
+                width={CHART_Y_AXIS_WIDTH}
                 tickFormatter={(value: number) => formatCompactNumber(value)}
               />
               <Tooltip content={<RevenueTooltip />} cursor={{ fill: 'rgba(242, 101, 34, 0.06)' }} />
@@ -463,11 +586,24 @@ export function DashboardPage() {
         ) : timeData.length === 0 ? (
           <Empty description="Chưa có dữ liệu khách trong khoảng thời gian này" />
         ) : (
-          <ResponsiveContainer width="100%" height={260}>
+          <ResponsiveContainer width="100%" height={260} className="dashboard-chart">
             <BarChart data={timeData} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eaecf0" />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
-              <YAxis allowDecimals={false} tickLine={false} axisLine={false} fontSize={12} />
+              <XAxis
+                dataKey="label"
+                interval="preserveStartEnd"
+                minTickGap={16}
+                tickLine={false}
+                axisLine={false}
+                fontSize={12}
+              />
+              <YAxis
+                allowDecimals={false}
+                tickLine={false}
+                axisLine={false}
+                fontSize={12}
+                width={CHART_Y_AXIS_WIDTH}
+              />
               <Tooltip />
               <Bar dataKey="so_ve" name="Số khách" fill="#1677ff" radius={[6, 6, 0, 0]} />
             </BarChart>
@@ -485,7 +621,11 @@ export function DashboardPage() {
             ) : routeData.length === 0 ? (
               <Empty description="Chưa có dữ liệu tuyến" />
             ) : (
-              <ResponsiveContainer width="100%" height={Math.max(300, routeData.length * 38 + 24)}>
+              <ResponsiveContainer
+                width="100%"
+                height={Math.max(300, routeData.length * 38 + 24)}
+                className="dashboard-chart"
+              >
                 <BarChart
                   data={routeData}
                   layout="vertical"
@@ -502,13 +642,11 @@ export function DashboardPage() {
                   <YAxis
                     type="category"
                     dataKey="name"
-                    width={132}
+                    width={isCompactChart ? 118 : 185}
                     tickLine={false}
                     axisLine={false}
                     fontSize={12}
-                    tickFormatter={(value: string) =>
-                      value.length > 20 ? `${value.slice(0, 20)}…` : value
-                    }
+                    tickFormatter={isCompactChart ? compactRouteLabel : shortRouteLabel}
                   />
                   <Tooltip
                     content={<RevenueTooltip />}
@@ -543,6 +681,7 @@ export function DashboardPage() {
                 <ResponsiveContainer
                   width="100%"
                   height={Math.max(300, branchData.length * 38 + 24)}
+                  className="dashboard-chart"
                 >
                   <BarChart
                     data={branchData}
@@ -560,13 +699,11 @@ export function DashboardPage() {
                     <YAxis
                       type="category"
                       dataKey="name"
-                      width={132}
+                      width={isCompactChart ? 132 : 200}
                       tickLine={false}
                       axisLine={false}
                       fontSize={12}
-                      tickFormatter={(value: string) =>
-                        value.length > 20 ? `${value.slice(0, 20)}…` : value
-                      }
+                      tickFormatter={compactBranchLabel}
                     />
                     <Tooltip
                       content={<RevenueTooltip />}
@@ -588,48 +725,60 @@ export function DashboardPage() {
       </Row>
 
       <Card className="page-card" title="Báo cáo tài chính & thu nhập">
-        <Row gutter={[16, 16]}>
-          <Col xs={24} sm={12} xl={6}>
-            <Statistic
-              title="Doanh thu thuần"
-              value={finance?.doanh_thu_thuan ?? 0}
-              formatter={(value) => formatCurrency(value as number)}
-            />
+        <Row gutter={[16, 16]} className="dashboard-finance-grid">
+          <Col xs={24} sm={12} xl={8}>
+            <div className="dashboard-finance-stat">
+              <Statistic
+                title="Doanh thu thuần"
+                value={finance?.doanh_thu_thuan ?? 0}
+                formatter={(value) => formatCurrency(value as number)}
+              />
+            </div>
           </Col>
-          <Col xs={24} sm={12} xl={6}>
-            <Statistic
-              title="Tổng quỹ lương"
-              value={finance?.quy_luong ?? 0}
-              formatter={(value) => formatCurrency(value as number)}
-            />
+          <Col xs={24} sm={12} xl={8}>
+            <div className="dashboard-finance-stat">
+              <Statistic
+                title="Tổng quỹ lương"
+                value={finance?.quy_luong ?? 0}
+                formatter={(value) => formatCurrency(value as number)}
+              />
+            </div>
           </Col>
-          <Col xs={24} sm={12} xl={6}>
-            <Statistic
-              title="Thuế TNDN (20%)"
-              value={finance?.thue_tndn ?? 0}
-              formatter={(value) => formatCurrency(value as number)}
-            />
+          <Col xs={24} sm={12} xl={8}>
+            <div className="dashboard-finance-stat">
+              <Statistic
+                title="Thuế TNDN (20%)"
+                value={finance?.thue_tndn ?? 0}
+                formatter={(value) => formatCurrency(value as number)}
+              />
+            </div>
           </Col>
-          <Col xs={24} sm={12} xl={6}>
-            <Statistic
-              title="Lợi nhuận sau thuế"
-              value={finance?.loi_nhuan_sau_thue ?? 0}
-              formatter={(value) => formatCurrency(value as number)}
-            />
+          <Col xs={24} sm={12} xl={8}>
+            <div className="dashboard-finance-stat is-emphasis">
+              <Statistic
+                title="Lợi nhuận sau thuế"
+                value={finance?.loi_nhuan_sau_thue ?? 0}
+                formatter={(value) => formatCurrency(value as number)}
+              />
+            </div>
           </Col>
-          <Col xs={24} sm={12} xl={6}>
-            <Statistic
-              title="Thu nhập chịu thuế TNCN"
-              value={finance?.thu_nhap_chiu_thue ?? 0}
-              formatter={(value) => formatCurrency(value as number)}
-            />
+          <Col xs={24} sm={12} xl={8}>
+            <div className="dashboard-finance-stat">
+              <Statistic
+                title="Thu nhập chịu thuế TNCN"
+                value={finance?.thu_nhap_chiu_thue ?? 0}
+                formatter={(value) => formatCurrency(value as number)}
+              />
+            </div>
           </Col>
-          <Col xs={24} sm={12} xl={6}>
-            <Statistic
-              title="Thuế TNCN đã khấu trừ"
-              value={finance?.thue_tncn ?? 0}
-              formatter={(value) => formatCurrency(value as number)}
-            />
+          <Col xs={24} sm={12} xl={8}>
+            <div className="dashboard-finance-stat">
+              <Statistic
+                title="Thuế TNCN đã khấu trừ"
+                value={finance?.thue_tncn ?? 0}
+                formatter={(value) => formatCurrency(value as number)}
+              />
+            </div>
           </Col>
         </Row>
       </Card>
@@ -642,24 +791,33 @@ export function DashboardPage() {
         ) : financeData.length === 0 ? (
           <Empty description="Chưa có dữ liệu tài chính" />
         ) : (
-          <ResponsiveContainer width="100%" height={300}>
+          <ResponsiveContainer width="100%" height={300} className="dashboard-chart">
             <BarChart data={financeData} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eaecf0" />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
+              <XAxis
+                dataKey="label"
+                interval="preserveStartEnd"
+                minTickGap={16}
+                tickLine={false}
+                axisLine={false}
+                fontSize={12}
+              />
               <YAxis
                 tickLine={false}
                 axisLine={false}
                 fontSize={12}
-                width={64}
+                width={CHART_Y_AXIS_WIDTH}
                 tickFormatter={(value: number) => formatCompactNumber(value)}
               />
-              <Tooltip content={<RevenueTooltip />} />
-              <Bar dataKey="loi_nhuan_truoc_thue" name="Trước thuế" fill="#7a5af8" />
-              <Bar dataKey="loi_nhuan_sau_thue" name="Sau thuế" fill="#12b76a" />
+              <Tooltip content={<FinanceTooltip />} />
+              <Legend wrapperStyle={{ fontSize: 12 }} iconType="rect" />
+              <Bar dataKey="loi_nhuan_truoc_thue" name="Lợi nhuận trước thuế" fill="#7a5af8" />
+              <Bar dataKey="loi_nhuan_sau_thue" name="Lợi nhuận sau thuế" fill="#12b76a" />
             </BarChart>
           </ResponsiveContainer>
         )}
         <Table<FinanceTimeItem>
+          className="dashboard-table"
           style={{ marginTop: 16 }}
           rowKey="ky"
           columns={financeColumns}
@@ -676,6 +834,7 @@ export function DashboardPage() {
           <QueryError error={routeQuery.error} title="Không thể tải chi tiết tuyến" />
         ) : (
           <Table<RevenueRouteItem>
+            className="dashboard-table"
             rowKey="ma_tuyen"
             columns={routeColumns}
             dataSource={routeQuery.data?.items ?? []}

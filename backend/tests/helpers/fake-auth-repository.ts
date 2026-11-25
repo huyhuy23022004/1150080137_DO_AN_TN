@@ -37,6 +37,16 @@ export class FakeAuthRepository implements AuthRepositoryPort {
     return null;
   }
 
+  public async findUserByEmail(email: string): Promise<AuthUserRecord | null> {
+    for (const user of this.users.values()) {
+      if (user.email === email) {
+        return { ...user };
+      }
+    }
+
+    return null;
+  }
+
   public async findUserById(userId: string): Promise<AuthUserRecord | null> {
     const user = this.users.get(userId);
     return user ? { ...user } : null;

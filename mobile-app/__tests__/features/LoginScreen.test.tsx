@@ -34,6 +34,7 @@ describe('LoginScreen', () => {
     expect(view.getByTestId('login-phone')).toBeOnTheScreen();
     expect(view.getByTestId('login-password')).toBeOnTheScreen();
     expect(view.getByTestId('login-submit')).toBeOnTheScreen();
+    expect(view.getByText('Quên mật khẩu?')).toBeOnTheScreen();
   });
 
   it('shows validation errors without calling the API', async () => {

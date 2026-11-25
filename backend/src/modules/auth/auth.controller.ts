@@ -13,6 +13,11 @@ import type {
   UpdateProfileInput,
 } from './auth.types';
 import type { AuthService } from './auth.service';
+import type { PasswordResetService } from './password-reset.service';
+import type { ForgotPasswordInput, ResetPasswordInput } from './password-reset.types';
+
+const FORGOT_PASSWORD_MESSAGE =
+  'Nếu email thuộc tài khoản Mikey Bus, mã OTP đã được gửi. Vui lòng kiểm tra hộp thư.';
 
 export interface AuthController {
   register: RequestHandler;
@@ -23,6 +28,8 @@ export interface AuthController {
   me: RequestHandler;
   updateProfile: RequestHandler;
   changePassword: RequestHandler;
+  forgotPassword: RequestHandler;
+  resetPassword: RequestHandler;
 }
 
 function refreshCookieOptions(): CookieOptions {
@@ -96,7 +103,10 @@ function requireUser(req: Request): NonNullable<Request['user']> {
   return req.user;
 }
 
-export function createAuthController(service: AuthService): AuthController {
+export function createAuthController(
+  service: AuthService,
+  passwordResetService: PasswordResetService,
+): AuthController {
   return {
     register: asyncHandler(async (req, res) => {
       const body = req.body as RegisterInput;
@@ -165,6 +175,21 @@ export function createAuthController(service: AuthService): AuthController {
       clearRefreshCookie(res);
       sendSuccess(res, {
         message: 'Đổi mật khẩu thành công, vui lòng đăng nhập lại trên tất cả thiết bị',
+      });
+    }),
+
+    forgotPassword: asyncHandler(async (req, res) => {
+      const body = req.body as ForgotPasswordInput;
+      await passwordResetService.requestReset(body.email, req.ip ?? null);
+      sendSuccess(res, { message: FORGOT_PASSWORD_MESSAGE });
+    }),
+
+    resetPassword: asyncHandler(async (req, res) => {
+      const body = req.body as ResetPasswordInput;
+      await passwordResetService.resetPassword(body.email, body.otp, body.mat_khau_moi);
+      clearRefreshCookie(res);
+      sendSuccess(res, {
+        message: 'Đặt lại mật khẩu thành công, vui lòng đăng nhập lại trên thiết bị',
       });
     }),
   };

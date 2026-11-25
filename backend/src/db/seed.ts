@@ -25,49 +25,57 @@ const SEEDS_DIR = path.resolve(__dirname, '../../database/seeds');
 const DEMO_USERS = [
   {
     phone: '0901000001',
-    name: 'Nguyễn Văn Tài',
+    name: 'Nguy��.n V��n TA�i',
+    email: 'taixe.nguyenvantai@mikeybus.vn',
     role: 'TAI_XE',
     branch: 'PV_MIEN_TAY',
   },
   {
     phone: '0901000002',
-    name: 'Trần Minh Phúc',
+    name: 'Tr��n Minh PhA�c',
+    email: 'taixe.tranminhphuc@mikeybus.vn',
     role: 'TAI_XE',
     branch: 'PV_DA_LAT',
   },
   {
     phone: '0901000003',
-    name: 'Lê Thu Hà',
+    name: 'LA� Thu HA�',
+    email: 'quanly.mientay@mikeybus.vn',
     role: 'QUAN_LY_CHI_NHANH',
     branch: 'PV_MIEN_TAY',
   },
   {
     phone: '0901000004',
-    name: 'Nguyễn Thị Mai',
+    name: 'Nguy��.n Th��< Mai',
+    email: 'nhanvien.mientay@mikeybus.vn',
     role: 'NHAN_VIEN_PHONG_VE',
     branch: 'PV_MIEN_TAY',
   },
   {
     phone: '0901000005',
-    name: 'Phạm Quốc Bảo',
+    name: 'Ph���m Qu��`c B���o',
+    email: 'nhanvien.lehongphong@mikeybus.vn',
     role: 'NHAN_VIEN_PHONG_VE',
     branch: 'PV_LE_HONG_PHONG',
   },
   {
     phone: '0901000006',
-    name: 'Đỗ Minh Khoa',
+    name: '�?��- Minh Khoa',
+    email: 'dieuhanh@mikeybus.vn',
     role: 'DIEU_HANH',
     branch: 'PV_MIEN_TAY',
   },
   {
     phone: '0901000007',
-    name: 'Nguyễn Hoàng Anh',
+    name: 'Nguy��.n HoA�ng Anh',
+    email: 'khachhang.hoanganh@mikeybus.vn',
     role: 'KHACH_HANG',
     branch: null,
   },
   {
     phone: '0901000008',
-    name: 'Quản trị viên Demo',
+    name: 'Qu���n tr��< viA�n Demo',
+    email: 'admin.demo@mikeybus.vn',
     role: 'QUAN_TRI_VIEN',
     branch: null,
   },
@@ -79,6 +87,7 @@ interface RoleRow extends RowDataPacket {
 
 interface UserRow extends RowDataPacket {
   ma_nguoi_dung: string;
+  email?: string | null;
 }
 
 async function runSeedFiles(): Promise<void> {
@@ -118,6 +127,7 @@ async function runSeedFiles(): Promise<void> {
 async function seedAdmin(): Promise<void> {
   const adminPhone = config.admin.phone;
   const adminPassword = config.admin.password;
+  const adminEmail = config.admin.email ?? 'admin@mikeybus.vn';
 
   if (!adminPhone || !adminPassword) {
     logger.warn('admin_seed_skipped_missing_ADMIN_PHONE_or_ADMIN_PASSWORD');
@@ -140,11 +150,15 @@ async function seedAdmin(): Promise<void> {
   }
 
   const [existingRows] = await pool.execute<UserRow[]>(
-    'SELECT `ma_nguoi_dung` FROM `nguoi_dung` WHERE `so_dien_thoai` = ? LIMIT 1',
+    'SELECT `ma_nguoi_dung`, `email` FROM `nguoi_dung` WHERE `so_dien_thoai` = ? LIMIT 1',
     [normalizedPhone],
   );
 
-  if (existingRows.length > 0) {
+  if (existingRows[0]) {
+    await pool.execute(
+      "UPDATE `nguoi_dung` SET `email` = COALESCE(NULLIF(`email`, ''), ?) WHERE `ma_nguoi_dung` = ?",
+      [adminEmail, existingRows[0].ma_nguoi_dung],
+    );
     logger.info({ phone: normalizedPhone }, 'admin_seed_already_exists');
     return;
   }
@@ -156,8 +170,8 @@ async function seedAdmin(): Promise<void> {
     await pool.execute(
       `INSERT INTO \`nguoi_dung\`
         (\`ma_vai_tro\`, \`ma_chi_nhanh\`, \`ho_va_ten\`, \`so_dien_thoai\`, \`email\`, \`mat_khau_ma_hoa\`, \`trang_thai_tai_khoan\`)
-       VALUES (?, NULL, ?, ?, NULL, ?, 'HOAT_DONG')`,
-      [role.ma_vai_tro, 'Quản trị viên hệ thống', normalizedPhone, passwordHash],
+       VALUES (?, NULL, ?, ?, ?, ?, 'HOAT_DONG')`,
+      [role.ma_vai_tro, 'Quản trị viên hệ thống', normalizedPhone, adminEmail, passwordHash],
     );
     logger.info({ phone: normalizedPhone }, 'admin_seed_created');
   } catch (error) {
@@ -181,11 +195,15 @@ async function ensureDemoUser(
   passwordHash: string,
 ): Promise<string | null> {
   const [existingRows] = await pool.execute<UserRow[]>(
-    'SELECT `ma_nguoi_dung` FROM `nguoi_dung` WHERE `so_dien_thoai` = ? LIMIT 1',
+    'SELECT `ma_nguoi_dung`, `email` FROM `nguoi_dung` WHERE `so_dien_thoai` = ? LIMIT 1',
     [input.phone],
   );
 
   if (existingRows[0]) {
+    await pool.execute(
+      "UPDATE `nguoi_dung` SET `email` = COALESCE(NULLIF(`email`, ''), ?) WHERE `ma_nguoi_dung` = ?",
+      [input.email, existingRows[0].ma_nguoi_dung],
+    );
     return String(existingRows[0].ma_nguoi_dung);
   }
 
@@ -209,8 +227,8 @@ async function ensureDemoUser(
     `INSERT INTO \`nguoi_dung\`
       (\`ma_vai_tro\`, \`ma_chi_nhanh\`, \`ho_va_ten\`, \`so_dien_thoai\`, \`email\`,
        \`mat_khau_ma_hoa\`, \`trang_thai_tai_khoan\`)
-     VALUES (?, ?, ?, ?, NULL, ?, 'HOAT_DONG')`,
-    [roleId, branchId, input.name, input.phone, passwordHash],
+     VALUES (?, ?, ?, ?, ?, ?, 'HOAT_DONG')`,
+    [roleId, branchId, input.name, input.phone, input.email, passwordHash],
   );
 
   logger.info({ phone: input.phone, role: input.role }, 'demo_user_seed_created');

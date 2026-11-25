@@ -53,7 +53,7 @@ export function LoginPage() {
       <Card className="login-card" styles={{ body: { padding: 32 } }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
           <span className="brand-mark" style={{ width: 48, height: 48, fontSize: 24 }}>
-            F
+            M
           </span>
           <div>
             <Typography.Title level={4} style={{ margin: 0 }}>
@@ -93,6 +93,12 @@ export function LoginPage() {
               autoComplete="current-password"
             />
           </Form.Item>
+
+          <div style={{ textAlign: 'right', marginTop: -8, marginBottom: 8 }}>
+            <Button type="link" size="small" onClick={() => navigate('/forgot-password')}>
+              Quên mật khẩu?
+            </Button>
+          </div>
 
           <Form.Item style={{ marginBottom: 8 }}>
             <Button type="primary" htmlType="submit" size="large" block loading={submitting}>

@@ -74,7 +74,7 @@ Deep link của ứng dụng dùng scheme `mikeybus` (ví dụ `mikeybus://`). B
 
 ### Hành khách (`KHACH_HANG`)
 
-- Đăng ký, đăng nhập, silent refresh và đăng xuất.
+- Đăng ký (bắt buộc email), đăng nhập, quên/đặt lại mật khẩu bằng OTP email, silent refresh và đăng xuất.
 - Tìm chuyến theo tuyến/ngày, tải thêm và xem chi tiết; chọn tỉnh từ danh sách khai thác thay vì gõ tay.
 - Sơ đồ ghế hai tầng realtime: giữ, nhả, gia hạn ghế qua Socket.IO.
 - Đặt vé với điểm đón/trả, báo giá và `Idempotency-Key`.

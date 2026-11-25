@@ -259,11 +259,13 @@ export function PayrollPage() {
       title: 'Ngày hiệu lực',
       dataIndex: 'ngay_hieu_luc',
       key: 'ngay_hieu_luc',
+      width: 120,
       render: (value: string) => formatDate(value),
     },
     {
       title: 'Phạm vi',
       key: 'scope',
+      width: 190,
       render: (_value, record) =>
         record.ma_nguoi_dung
           ? `${record.ho_va_ten ?? ''} (nhân sự)`
@@ -273,6 +275,7 @@ export function PayrollPage() {
       title: 'Lương cơ bản',
       dataIndex: 'luong_co_ban',
       key: 'luong_co_ban',
+      width: 140,
       align: 'right',
       render: (value: string) => formatCurrency(value),
     },
@@ -280,6 +283,7 @@ export function PayrollPage() {
       title: 'Tiền/giờ',
       dataIndex: 'tien_luong_gio',
       key: 'tien_luong_gio',
+      width: 120,
       align: 'right',
       render: (value: string) => formatCurrency(value),
     },
@@ -287,6 +291,7 @@ export function PayrollPage() {
       title: 'Phụ cấp/chuyến',
       dataIndex: 'phu_cap_chuyen',
       key: 'phu_cap_chuyen',
+      width: 150,
       align: 'right',
       render: (value: string) => formatCurrency(value),
     },
@@ -294,6 +299,7 @@ export function PayrollPage() {
       title: 'Hoa hồng',
       dataIndex: 'ty_le_hoa_hong',
       key: 'ty_le_hoa_hong',
+      width: 100,
       align: 'right',
       render: (value: string) => `${(Number(value) * 100).toFixed(0)}%`,
     },
@@ -301,17 +307,19 @@ export function PayrollPage() {
       title: 'Giảm trừ TNCN',
       dataIndex: 'giam_tru_tncn',
       key: 'giam_tru_tncn',
+      width: 140,
       align: 'right',
       render: (value: string) => formatCurrency(value),
     },
-    { title: 'Ghi chú', dataIndex: 'ghi_chu', key: 'ghi_chu' },
+    { title: 'Ghi chú', dataIndex: 'ghi_chu', key: 'ghi_chu', width: 150 },
   ];
 
   const shiftColumns: TableColumnsType<ShiftRecord> = [
-    { title: 'Ngày', dataIndex: 'ngay_lam', key: 'ngay_lam', render: formatDate },
+    { title: 'Ngày', dataIndex: 'ngay_lam', key: 'ngay_lam', width: 110, render: formatDate },
     {
       title: 'Nhân sự',
       key: 'user',
+      width: 220,
       render: (_value, record) => (
         <div>
           <div style={{ fontWeight: 500 }}>{record.ho_va_ten}</div>
@@ -325,13 +333,15 @@ export function PayrollPage() {
       title: 'Ca',
       dataIndex: 'loai_ca',
       key: 'loai_ca',
+      width: 110,
       render: (value: ShiftType) => SHIFT_LABELS[value],
     },
-    { title: 'Số giờ', dataIndex: 'so_gio', key: 'so_gio', align: 'right' },
+    { title: 'Số giờ', dataIndex: 'so_gio', key: 'so_gio', width: 90, align: 'right' },
     {
       title: 'Chấm công',
       dataIndex: 'trang_thai',
       key: 'trang_thai',
+      width: 130,
       render: (value: ShiftRecord['trang_thai']) => (
         <Tag color={value === 'DA_CHAM_CONG' ? 'green' : 'red'}>
           {value === 'DA_CHAM_CONG' ? 'Có mặt' : 'Vắng'}
@@ -364,30 +374,34 @@ export function PayrollPage() {
   ];
 
   const salaryColumns: TableColumnsType<SalaryRecord> = [
-    { title: 'Họ tên', dataIndex: 'ho_va_ten', key: 'ho_va_ten' },
+    { title: 'Họ tên', dataIndex: 'ho_va_ten', key: 'ho_va_ten', width: 170 },
     {
       title: 'Vai trò',
       dataIndex: 'ten_vai_tro',
       key: 'ten_vai_tro',
+      width: 130,
       render: (value: SalaryRecord['ten_vai_tro']) => getRoleLabel(value),
     },
-    { title: 'Số ca', dataIndex: 'so_ca_lam', key: 'so_ca_lam', align: 'right' },
+    { title: 'Số ca', dataIndex: 'so_ca_lam', key: 'so_ca_lam', width: 80, align: 'right' },
     {
       title: 'Số chuyến',
       dataIndex: 'so_chuyen_hoan_thanh',
       key: 'so_chuyen_hoan_thanh',
+      width: 90,
       align: 'right',
     },
     {
       title: 'Lương cơ bản',
       dataIndex: 'luong_co_ban',
       key: 'luong_co_ban',
+      width: 140,
       align: 'right',
       render: (value: string) => formatCurrency(value),
     },
     {
       title: 'Phụ cấp/Thưởng',
       key: 'bonus',
+      width: 150,
       align: 'right',
       render: (_value, record) =>
         formatCurrency(Number(record.phu_cap_chuyen) + Number(record.thuong_doanh_so)),
@@ -396,6 +410,7 @@ export function PayrollPage() {
       title: 'Tổng thu nhập',
       dataIndex: 'tong_thu_nhap',
       key: 'tong_thu_nhap',
+      width: 150,
       align: 'right',
       render: (value: string) => formatCurrency(value),
     },
@@ -403,6 +418,7 @@ export function PayrollPage() {
       title: 'Thuế TNCN',
       dataIndex: 'thue_tncn',
       key: 'thue_tncn',
+      width: 130,
       align: 'right',
       render: (value: string) => formatCurrency(value),
     },
@@ -410,6 +426,7 @@ export function PayrollPage() {
       title: 'Thực lĩnh',
       dataIndex: 'thuc_linh',
       key: 'thuc_linh',
+      width: 150,
       align: 'right',
       render: (value: string) => <Typography.Text strong>{formatCurrency(value)}</Typography.Text>,
     },
@@ -417,6 +434,7 @@ export function PayrollPage() {
       title: 'Phụ cấp thêm',
       dataIndex: 'phu_cap_them',
       key: 'phu_cap_them',
+      width: 130,
       align: 'right',
       render: (value: string) => formatCurrency(value),
     },
@@ -424,6 +442,7 @@ export function PayrollPage() {
       title: 'Khấu trừ',
       dataIndex: 'khau_tru',
       key: 'khau_tru',
+      width: 110,
       align: 'right',
       render: (value: string) => formatCurrency(value),
     },
@@ -555,6 +574,8 @@ export function PayrollPage() {
                 />
               ) : (
                 <Table<ShiftRecord>
+                  className="table-compact"
+                  size="middle"
                   rowKey="ma_ca"
                   columns={shiftColumns}
                   dataSource={shiftsQuery.data ?? []}
@@ -576,6 +597,8 @@ export function PayrollPage() {
                 />
               ) : (
                 <Table<SalaryRecord>
+                  className="table-compact"
+                  size="middle"
                   rowKey="ma_luong"
                   columns={salaryColumns}
                   dataSource={salariesQuery.data ?? []}
@@ -602,12 +625,14 @@ export function PayrollPage() {
                     Nhân sự sẽ dùng cấu hình riêng nếu có, nếu không sẽ dùng cấu hình vai trò.
                   </Typography.Text>
                   <Table<PayrollConfigRecord>
+                    className="table-compact"
+                    size="middle"
                     rowKey="ma_cau_hinh"
                     columns={configColumns}
                     dataSource={configsQuery.data ?? []}
                     loading={configsQuery.isPending}
                     pagination={{ pageSize: 10 }}
-                    scroll={{ x: 1100 }}
+                    scroll={{ x: 1120 }}
                     locale={{ emptyText: <Empty description="Chưa có cấu hình lương" /> }}
                   />
                 </Space>

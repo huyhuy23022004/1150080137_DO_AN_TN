@@ -2,9 +2,12 @@ import type { ApiEnvelope } from '../../types/api';
 import type {
   AuthPayload,
   ChangePasswordInput,
+  ForgotPasswordInput,
   LoginInput,
+  MessageResponse,
   PublicUser,
   RegisterInput,
+  ResetPasswordInput,
   UpdateProfileInput,
 } from '../../types/auth';
 import { sessionStorage } from '../../services/storage';
@@ -40,6 +43,22 @@ export const authApi = {
 
   async changePassword(input: ChangePasswordInput): Promise<void> {
     await apiClient.post<ApiEnvelope<{ message: string }>>('/auth/change-password', input);
+  },
+
+  async forgotPassword(input: ForgotPasswordInput): Promise<string> {
+    const response = await apiClient.post<ApiEnvelope<MessageResponse>>(
+      '/auth/forgot-password',
+      input,
+    );
+    return response.data.data.message;
+  },
+
+  async resetPassword(input: ResetPasswordInput): Promise<string> {
+    const response = await apiClient.post<ApiEnvelope<MessageResponse>>(
+      '/auth/reset-password',
+      input,
+    );
+    return response.data.data.message;
   },
 
   async logout(): Promise<void> {

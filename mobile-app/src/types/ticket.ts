@@ -16,6 +16,9 @@ export interface Ticket {
   thoi_gian_soat_ve: string | null;
   tai_xe_soat_ve: string | null;
   trang_thai_ve: string;
+  so_tien_hoan: string;
+  ly_do_hoan: string | null;
+  thoi_gian_hoan: string | null;
   ma_khach_hang: string | null;
   ho_ten_khach: string;
   so_dien_thoai_khach: string;
@@ -78,4 +81,7 @@ export interface TicketOrderGroup {
   tickets: Ticket[];
   tong_tien: number;
   trang_thai_thanh_toan: PaymentStatus | null;
+  so_tien_hoan: string;
+  ly_do_hoan: string | null;
+  thoi_gian_hoan: string | null;
 }

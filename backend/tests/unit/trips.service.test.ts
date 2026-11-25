@@ -209,6 +209,7 @@ describe('TripService', () => {
         startUtc: expect.any(String),
         endUtc: expect.any(String),
         pagination: { page: 1, limit: 5, offset: 0 },
+        orderBy: 'driverPriority',
       }),
     );
   });

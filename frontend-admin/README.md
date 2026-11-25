@@ -77,7 +77,7 @@ Không commit `.env.local` hoặc bất kỳ tệp chứa secret. Access token c
 
 ## 5. Tài khoản demo
 
-Seed backend tạo tài khoản quản trị từ `ADMIN_PHONE` / `ADMIN_PASSWORD`. Khi `SEED_DEMO_DATA=true`, seed tạo thêm tài khoản demo; mật khẩu dùng chung `ADMIN_PASSWORD`.
+Seed backend tạo tài khoản quản trị từ `ADMIN_PHONE` / `ADMIN_PASSWORD` / `ADMIN_EMAIL`. Khi `SEED_DEMO_DATA=true`, seed tạo thêm tài khoản demo; mật khẩu dùng chung `ADMIN_PASSWORD`. Các tài khoản demo có email dạng `@mikeybus.vn` để test quên mật khẩu; điền `SMTP_*` trong `backend/.env` để nhận OTP thật, hoặc xem OTP trong console backend ở development.
 
 Giá trị mặc định trong `backend/.env.example`:
 

@@ -132,6 +132,17 @@ export function LoginScreen() {
           testID="login-submit"
         />
 
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            dispatch(clearAuthError());
+            navigation.navigate('ForgotPassword');
+          }}
+          style={styles.forgotButton}
+        >
+          <Text style={styles.forgotLink}>Quên mật khẩu?</Text>
+        </Pressable>
+
         <View style={styles.registerRow}>
           <Text style={styles.registerText}>Chưa có tài khoản?</Text>
           <Pressable
@@ -198,6 +209,15 @@ const styles = StyleSheet.create({
     right: spacing.md,
     top: 38,
     padding: spacing.xs,
+  },
+  forgotButton: {
+    alignSelf: 'center',
+    paddingVertical: spacing.xs,
+  },
+  forgotLink: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.brand,
   },
   registerRow: {
     flexDirection: 'row',

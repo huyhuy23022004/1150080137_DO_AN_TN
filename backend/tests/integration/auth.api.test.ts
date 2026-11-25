@@ -136,11 +136,12 @@ describe('Auth API', () => {
     expect(errorBody(duplicateEmail).code).toBe('AUTH_EMAIL_EXISTS');
   });
 
-  it('validates registration input', async () => {
+  it('validates registration input and requires email', async () => {
     const response = await register(app, {
       so_dien_thoai: '12345',
       mat_khau: 'short',
       xac_nhan_mat_khau: 'short',
+      email: ' ',
     });
     const body = errorBody(response);
 
@@ -148,6 +149,11 @@ describe('Auth API', () => {
     expect(body.code).toBe('VALIDATION_ERROR');
     expect(body.details?.some((detail) => detail.field === 'so_dien_thoai')).toBe(true);
     expect(body.details?.some((detail) => detail.field === 'mat_khau')).toBe(true);
+    expect(body.details?.some((detail) => detail.field === 'email')).toBe(true);
+
+    const invalidEmail = await register(app, { email: 'not-an-email' });
+    expect(invalidEmail.status).toBe(422);
+    expect(errorBody(invalidEmail).details?.some((detail) => detail.field === 'email')).toBe(true);
   });
 
   it('logs in with a normalized phone and returns the current profile', async () => {

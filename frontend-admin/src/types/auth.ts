@@ -32,3 +32,18 @@ export interface ChangePasswordInput {
   mat_khau_moi: string;
   xac_nhan_mat_khau_moi: string;
 }
+
+export interface ForgotPasswordInput {
+  email: string;
+}
+
+export interface ResetPasswordInput {
+  email: string;
+  otp: string;
+  mat_khau_moi: string;
+  xac_nhan_mat_khau_moi: string;
+}
+
+export interface MessageResponse {
+  message: string;
+}

@@ -89,6 +89,14 @@ export function validateEmail(value: string): string | undefined {
   return undefined;
 }
 
+export function validateRequiredEmail(value: string): string | undefined {
+  if (!value.trim()) {
+    return 'Vui lòng nhập email';
+  }
+
+  return validateEmail(value);
+}
+
 export function validateLogin(input: { so_dien_thoai: string; mat_khau: string }): FieldErrors {
   return {
     so_dien_thoai: validatePhone(input.so_dien_thoai),
@@ -106,7 +114,7 @@ export function validateRegister(input: {
   return {
     ho_va_ten: validateFullName(input.ho_va_ten),
     so_dien_thoai: validatePhone(input.so_dien_thoai),
-    email: validateEmail(input.email),
+    email: validateRequiredEmail(input.email),
     mat_khau: validatePassword(input.mat_khau),
     xac_nhan_mat_khau:
       input.mat_khau === input.xac_nhan_mat_khau ? undefined : 'Xác nhận mật khẩu không khớp',

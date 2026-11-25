@@ -53,7 +53,12 @@ export interface BookingPayment {
 export interface BookingDetail {
   ma_don_ve: string;
   ma_dinh_danh_don: string;
-  ma_chuyen: number;
+  ma_chuyen: number | null;
+  ma_tuyen: number | null;
+  ten_tuyen: string | null;
+  thoi_gian_khoi_hanh: string | null;
+  ten_diem_don: string | null;
+  ten_diem_tra: string | null;
   ma_khach_hang: string | null;
   ho_ten_khach: string;
   so_dien_thoai_khach: string;

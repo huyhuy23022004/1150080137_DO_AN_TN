@@ -47,7 +47,22 @@ export interface LoginInput {
 export interface RegisterInput {
   ho_va_ten: string;
   so_dien_thoai: string;
-  email?: string;
+  email: string;
   mat_khau: string;
   xac_nhan_mat_khau: string;
+}
+
+export interface ForgotPasswordInput {
+  email: string;
+}
+
+export interface ResetPasswordInput {
+  email: string;
+  otp: string;
+  mat_khau_moi: string;
+  xac_nhan_mat_khau_moi: string;
+}
+
+export interface MessageResponse {
+  message: string;
 }

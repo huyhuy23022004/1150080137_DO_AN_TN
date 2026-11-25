@@ -44,9 +44,10 @@ export const registerValidators: ValidationChain[] = [
     .withMessage('Họ và tên phải có từ 2 đến 100 ký tự'),
   phoneChain(),
   body('email')
-    .optional({ values: 'falsy' })
     .trim()
     .toLowerCase()
+    .notEmpty()
+    .withMessage('Vui lòng nhập email')
     .isEmail()
     .withMessage('Email không hợp lệ')
     .isLength({ max: 100 })
@@ -64,6 +65,40 @@ export const loginValidators: ValidationChain[] = [
 
 export const changePasswordValidators: ValidationChain[] = [
   body('mat_khau_cu').isString().notEmpty().withMessage('Mật khẩu hiện tại không được để trống'),
+  passwordChain('mat_khau_moi'),
+  body('xac_nhan_mat_khau_moi')
+    .custom((value: unknown, { req }) => value === req.body.mat_khau_moi)
+    .withMessage('Xác nhận mật khẩu mới không khớp'),
+];
+
+export const forgotPasswordValidators: ValidationChain[] = [
+  body('email')
+    .trim()
+    .toLowerCase()
+    .notEmpty()
+    .withMessage('Vui lòng nhập email')
+    .isEmail()
+    .withMessage('Email không hợp lệ')
+    .isLength({ max: 100 })
+    .withMessage('Email không được vượt quá 100 ký tự'),
+];
+
+export const resetPasswordValidators: ValidationChain[] = [
+  body('email')
+    .trim()
+    .toLowerCase()
+    .notEmpty()
+    .withMessage('Vui lòng nhập email')
+    .isEmail()
+    .withMessage('Email không hợp lệ')
+    .isLength({ max: 100 })
+    .withMessage('Email không được vượt quá 100 ký tự'),
+  body('otp')
+    .isString()
+    .withMessage('Mã OTP phải là chuỗi')
+    .trim()
+    .matches(/^\d{6}$/)
+    .withMessage('Mã OTP phải gồm đúng 6 chữ số'),
   passwordChain('mat_khau_moi'),
   body('xac_nhan_mat_khau_moi')
     .custom((value: unknown, { req }) => value === req.body.mat_khau_moi)

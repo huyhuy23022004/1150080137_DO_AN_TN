@@ -116,6 +116,12 @@ interface MonthlyTripRow extends RowDataPacket {
   so_chuyen: string | number;
 }
 
+interface ChannelRevenueRow extends RowDataPacket {
+  kenh: string;
+  so_don: string | number;
+  doanh_thu_thuan: string;
+}
+
 interface RouteContext {
   ma_tuyen: number;
   ten_tuyen: string;
@@ -501,7 +507,7 @@ async function insertDemoOrder(
     orderAt: Date;
     trip: TripContext;
     route: RouteContext;
-    branch: BranchContext;
+    branch: BranchContext | null;
     customerId: string | null;
     customerIndex: number;
     seats: SeatRow[];
@@ -546,15 +552,15 @@ async function insertDemoOrder(
       input.customerId,
       customerName(input.customerIndex),
       customerPhone(input.customerIndex),
-      input.branch.staffId,
-      input.branch.ma_chi_nhanh,
+      input.branch?.staffId ?? null,
+      input.branch?.ma_chi_nhanh ?? null,
       input.route.ma_diem_don,
       input.route.ma_diem_tra,
       total.toFixed(2),
       refundAmount.toFixed(2),
       refundReason,
       refundAtDb,
-      input.refunded ? input.branch.staffId : null,
+      input.refunded ? (input.branch?.staffId ?? null) : null,
       orderStatus,
       orderAtDb,
     ],
@@ -624,6 +630,31 @@ function eachDate(startDate: string, endDate: string): string[] {
   return dates;
 }
 
+async function normalizeDemoOnlineOrders(): Promise<number> {
+  const [result] = await pool.execute<ResultSetHeader>(
+    `UPDATE \`don_dat_ve\` d
+     INNER JOIN \`thanh_toan\` tt
+       ON tt.\`ma_don_ve\` = d.\`ma_don_ve\`
+      AND tt.\`phuong_thuc\` = 'VNPAY'
+      AND tt.\`trang_thai\` = 'THANH_CONG'
+     SET d.\`ma_chi_nhanh_ban\` = NULL,
+         d.\`ma_nhan_vien_ban\` = NULL
+     WHERE d.\`ma_dinh_danh_don\` LIKE '${ORDER_PREFIX}%'
+       AND MOD(CAST(RIGHT(d.\`ma_dinh_danh_don\`, 4) AS UNSIGNED), 7) IN (0, 1)
+       AND (d.\`ma_chi_nhanh_ban\` IS NOT NULL OR d.\`ma_nhan_vien_ban\` IS NOT NULL)`,
+  );
+
+  return result.affectedRows;
+}
+
+async function ensureDemoBranchesActive(): Promise<void> {
+  await pool.execute(
+    `UPDATE \`chi_nhanh\`
+     SET \`trang_thai_hoat_dong\` = TRUE
+     WHERE \`ma_dinh_danh\` IN ('PV_MIEN_TAY', 'PV_LE_HONG_PHONG', 'PV_DA_LAT')`,
+  );
+}
+
 async function createAnalyticsData(): Promise<DemoSummary> {
   const [routes, branches, vehicles, drivers, customerId] = await Promise.all([
     loadRoutes(),
@@ -687,9 +718,11 @@ async function createAnalyticsData(): Promise<DemoSummary> {
           });
           seatCursor += seatCount;
 
+          const method = globalOrderIndex % 5 < 3 ? 'TIEN_MAT' : 'VNPAY';
+          const online = method === 'VNPAY' && daySequence % 7 <= 1;
           const branchCode = BRANCH_PATTERN[globalOrderIndex % BRANCH_PATTERN.length];
-          const branch = branchCode ? branchByCode.get(branchCode) : undefined;
-          if (!branch) {
+          const branch = online ? null : branchCode ? branchByCode.get(branchCode) : undefined;
+          if (!online && !branch) {
             throw new Error(`Không tìm thấy chi nhánh ${branchCode ?? 'demo'}`);
           }
 
@@ -700,12 +733,12 @@ async function createAnalyticsData(): Promise<DemoSummary> {
             orderAt,
             trip,
             route,
-            branch,
+            branch: branch ?? null,
             customerId,
             customerIndex: globalOrderIndex,
             seats,
             refunded: globalOrderIndex % REFUND_INTERVAL === 0,
-            method: globalOrderIndex % 5 < 3 ? 'TIEN_MAT' : 'VNPAY',
+            method,
           });
 
           if (created) {
@@ -718,6 +751,12 @@ async function createAnalyticsData(): Promise<DemoSummary> {
         }
       }
     });
+  }
+
+  const normalizedOnline = await normalizeDemoOnlineOrders();
+  await ensureDemoBranchesActive();
+  if (normalizedOnline > 0) {
+    process.stdout.write(`Đã chuyển ${normalizedOnline} đơn VNPAY demo sang Kênh trực tuyến.\n`);
   }
 
   await ensureHistoricalPayroll();
@@ -750,6 +789,21 @@ async function printSummary(summary: DemoSummary): Promise<void> {
      ORDER BY \`ky\` ASC`,
   );
 
+  const [channels] = await pool.execute<ChannelRevenueRow[]>(
+    `SELECT CASE
+              WHEN d.\`ma_chi_nhanh_ban\` IS NULL THEN 'Kênh trực tuyến'
+              ELSE COALESCE(cn.\`ten_chi_nhanh\`, cn.\`ma_dinh_danh\`, 'Khác')
+            END AS \`kenh\`,
+            COUNT(*) AS \`so_don\`,
+            COALESCE(SUM(d.\`tong_tien\` - d.\`so_tien_hoan\`), 0) AS \`doanh_thu_thuan\`
+     FROM \`don_dat_ve\` d
+     LEFT JOIN \`chi_nhanh\` cn ON cn.\`ma_chi_nhanh\` = d.\`ma_chi_nhanh_ban\`
+     WHERE d.\`ma_dinh_danh_don\` LIKE '${ORDER_PREFIX}%'
+       AND d.\`trang_thai_don\` IN ('DA_THANH_TOAN', 'DA_HUY')
+     GROUP BY \`kenh\`
+     ORDER BY \`doanh_thu_thuan\` DESC, \`kenh\` ASC`,
+  );
+
   const tripsByMonth = new Map(monthlyTrips.map((row) => [row.ky, Number(row.so_chuyen)]));
   const money = new Intl.NumberFormat('vi-VN');
 
@@ -768,6 +822,15 @@ async function printSummary(summary: DemoSummary): Promise<void> {
     const trips = tripsByMonth.get(row.ky) ?? 0;
     process.stdout.write(
       `${row.ky} | ${String(trips).padStart(6)} | ${String(Number(row.so_don)).padStart(3)} | ${String(Number(row.so_hoan)).padStart(4)} | ${money.format(Number(row.doanh_thu_gop)).padStart(13)} | ${money.format(Number(row.tien_hoan)).padStart(9)} | ${money.format(Number(row.doanh_thu_thuan)).padStart(15)}\n`,
+    );
+  }
+
+  process.stdout.write('\nDoanh thu theo kênh/chi nhánh (chỉ đơn demo)\n');
+  process.stdout.write('Kênh/chi nhánh      | Đơn | Doanh thu thuần\n');
+  process.stdout.write('--------------------|-----|----------------\n');
+  for (const row of channels) {
+    process.stdout.write(
+      `${row.kenh.padEnd(19)} | ${String(Number(row.so_don)).padStart(3)} | ${money.format(Number(row.doanh_thu_thuan)).padStart(15)}\n`,
     );
   }
 

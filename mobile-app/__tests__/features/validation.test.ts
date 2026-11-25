@@ -6,6 +6,7 @@ import {
   validatePassword,
   validatePhone,
   validateRegister,
+  validateRequiredEmail,
 } from '../../src/features/auth/validation';
 
 describe('auth validation', () => {
@@ -33,6 +34,21 @@ describe('auth validation', () => {
     expect(validateEmail('')).toBeUndefined();
     expect(validateEmail('an@example.com')).toBeUndefined();
     expect(validateEmail('not-an-email')).toBe('Email không hợp lệ');
+  });
+
+  it('requires email when registering a new account', () => {
+    expect(validateRequiredEmail('')).toBe('Vui lòng nhập email');
+    expect(validateRequiredEmail('an@example.com')).toBeUndefined();
+
+    const errors = validateRegister({
+      ho_va_ten: 'Nguyễn Văn An',
+      so_dien_thoai: '0901234567',
+      email: ' ',
+      mat_khau: '12345678',
+      xac_nhan_mat_khau: '12345678',
+    });
+
+    expect(errors.email).toBe('Vui lòng nhập email');
   });
 
   it('validates login forms', () => {

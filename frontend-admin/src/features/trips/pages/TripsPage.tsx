@@ -399,6 +399,7 @@ export function TripsPage() {
     {
       title: 'Tuyến / Chuyến',
       key: 'tuyen',
+      width: 230,
       render: (_value, record) => (
         <div>
           <Typography.Text strong>{record.ten_tuyen}</Typography.Text>
@@ -412,7 +413,7 @@ export function TripsPage() {
       title: 'Khởi hành',
       dataIndex: 'thoi_gian_xuat_ben',
       key: 'thoi_gian_xuat_ben',
-      width: 180,
+      width: 150,
       render: (value: string, record) => (
         <div>
           <div>{formatDateTime(value)}</div>
@@ -423,7 +424,7 @@ export function TripsPage() {
     {
       title: 'Xe',
       key: 'xe',
-      width: 190,
+      width: 150,
       render: (_value, record) => (
         <div>
           <Typography.Text strong>{record.bien_so_xe}</Typography.Text>
@@ -434,7 +435,7 @@ export function TripsPage() {
     {
       title: 'Tài xế',
       key: 'tai_xe',
-      width: 180,
+      width: 140,
       render: (_value, record) => (
         <div>
           <div>{record.ten_tai_xe}</div>
@@ -445,7 +446,7 @@ export function TripsPage() {
     {
       title: 'Ghế',
       key: 'ghe',
-      width: 150,
+      width: 120,
       render: (_value, record) => (
         <div>
           <div>
@@ -461,7 +462,7 @@ export function TripsPage() {
       title: 'Giá vé',
       dataIndex: 'gia_ve_co_ban',
       key: 'gia_ve_co_ban',
-      width: 190,
+      width: 150,
       render: (value: string) => (
         <div>
           <div>Thường: {formatCurrency(value)}</div>
@@ -474,7 +475,7 @@ export function TripsPage() {
     {
       title: 'Trạng thái',
       key: 'trang_thai',
-      width: 200,
+      width: 150,
       render: (_value, record) => (
         <div>
           <TripStatusTag status={record.trang_thai} />
@@ -655,11 +656,13 @@ export function TripsPage() {
           />
         ) : (
           <Table<Trip>
+            className="table-compact"
+            size="middle"
             rowKey="ma_chuyen"
             columns={columns}
             dataSource={tripsQuery.data?.items ?? []}
             loading={tripsQuery.isFetching}
-            scroll={{ x: 1180 }}
+            scroll={{ x: 1154 }}
             locale={{ emptyText: <Empty description="Chưa có chuyến xe" /> }}
             pagination={{
               current: pagination.page,
