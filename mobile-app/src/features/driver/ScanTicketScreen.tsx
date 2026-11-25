@@ -12,6 +12,7 @@ import { Screen } from '../../components/Screen';
 import { LoadingView } from '../../components/StatusView';
 import { TextField } from '../../components/TextField';
 import type { AppStackParamList } from '../../navigation/types';
+import { publishTicketCheckedIn } from '../../services/ticket-events';
 import { colors, radius, spacing } from '../../theme/colors';
 import type { CheckinResult } from '../../types/ticket';
 import { formatCurrency, formatDateTime } from '../../utils/format';
@@ -158,6 +159,10 @@ export function ScanTicketScreen({ route, navigation }: Props) {
       const checkin = await ticketsApi.checkIn(token);
       setResult(checkin);
       scanLocked.current = true;
+      publishTicketCheckedIn({
+        ma_chuyen: checkin.ve.ma_chuyen,
+        ma_ve: checkin.ve.ma_ve,
+      });
     } catch (checkinError) {
       setError(getErrorMessage(checkinError));
       scanLocked.current = true;

@@ -48,6 +48,17 @@ export function getTicketDisplayState(
   };
 }
 
+export function isTicketPollable(ticket: Ticket): boolean {
+  const display = getTicketDisplayState(ticket);
+
+  return (
+    ticket.trang_thai_don === 'DA_THANH_TOAN' &&
+    ticket.trang_thai_ve === 'HIEU_LUC' &&
+    !display.cancelled &&
+    !display.checkedIn
+  );
+}
+
 export function groupTicketsByOrder(tickets: Ticket[]): TicketOrderGroup[] {
   const groups = new Map<string, TicketOrderGroup>();
 

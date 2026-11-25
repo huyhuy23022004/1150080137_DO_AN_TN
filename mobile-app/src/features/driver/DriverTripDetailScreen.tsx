@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ticketsApi } from '../../api/endpoints/tickets';
 import { tripsApi } from '../../api/endpoints/trips';
@@ -13,6 +13,7 @@ import { Screen } from '../../components/Screen';
 import { ErrorView, LoadingView } from '../../components/StatusView';
 import { useAppResume } from '../../hooks/useAppResume';
 import type { AppStackParamList } from '../../navigation/types';
+import { subscribeTicketCheckedIn } from '../../services/ticket-events';
 import { colors, radius, spacing } from '../../theme/colors';
 import type { Passenger, TripPassengers } from '../../types/ticket';
 import type { TripDetail } from '../../types/trip';
@@ -110,11 +111,13 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
   }, [navigation]);
 
   const load = useCallback(
-    async (refresh = false) => {
-      if (refresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
+    async (refresh = false, silent = false) => {
+      if (!silent) {
+        if (refresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
       }
 
       setError(null);
@@ -129,8 +132,10 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
       } catch (loadError) {
         setError(getErrorMessage(loadError));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!silent) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [tripId],
@@ -145,6 +150,16 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
   useAppResume(() => {
     void load(true);
   });
+
+  useEffect(
+    () =>
+      subscribeTicketCheckedIn((event) => {
+        if (event.ma_chuyen === tripId) {
+          void load(false, true);
+        }
+      }),
+    [load, tripId],
+  );
 
   const handleCheckIn = async (passenger: Passenger): Promise<void> => {
     if (checkingInId) {

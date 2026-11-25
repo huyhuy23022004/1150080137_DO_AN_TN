@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Image, StyleSheet, Text, View } from 'react-native';
 import { bookingsApi } from '../../api/endpoints/bookings';
 import { ticketsApi } from '../../api/endpoints/tickets';
@@ -10,6 +10,7 @@ import { InlineNotice } from '../../components/InlineNotice';
 import { Screen } from '../../components/Screen';
 import { ErrorView, LoadingView } from '../../components/StatusView';
 import { useAppResume } from '../../hooks/useAppResume';
+import { useTicketStatusPolling } from '../../hooks/useTicketStatusPolling';
 import type { AppStackParamList } from '../../navigation/types';
 import { colors, radius, spacing } from '../../theme/colors';
 import type { Ticket, TicketQr } from '../../types/ticket';
@@ -47,12 +48,16 @@ export function TicketDetailScreen({ route, navigation }: Props) {
   const [qrError, setQrError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [refunding, setRefunding] = useState(false);
+  const [justCheckedIn, setJustCheckedIn] = useState(false);
+  const ticketRef = useRef<Ticket | null>(null);
 
   useEffect(() => {
     let active = true;
 
     const load = async () => {
-      setLoading(true);
+      if (!ticketRef.current) {
+        setLoading(true);
+      }
       setError(null);
       setQrError(null);
 
@@ -62,7 +67,17 @@ export function TicketDetailScreen({ route, navigation }: Props) {
           return;
         }
 
+        const previousTicket = ticketRef.current;
+        ticketRef.current = detail;
         setTicket(detail);
+
+        if (
+          previousTicket &&
+          previousTicket.trang_thai_soat_ve !== 'DA_LEN_XE' &&
+          detail.trang_thai_soat_ve === 'DA_LEN_XE'
+        ) {
+          setJustCheckedIn(true);
+        }
 
         try {
           const qrCode = await ticketsApi.getQr(ticketId);
@@ -96,11 +111,31 @@ export function TicketDetailScreen({ route, navigation }: Props) {
     setReloadKey((value) => value + 1);
   });
 
-  if (loading) {
+  const handlePolledTicket = useCallback((nextTicket: Ticket) => {
+    const previousTicket = ticketRef.current;
+    ticketRef.current = nextTicket;
+    setTicket(nextTicket);
+
+    if (
+      previousTicket &&
+      previousTicket.trang_thai_soat_ve !== 'DA_LEN_XE' &&
+      nextTicket.trang_thai_soat_ve === 'DA_LEN_XE'
+    ) {
+      setJustCheckedIn(true);
+    }
+  }, []);
+
+  useTicketStatusPolling({
+    ticketId,
+    ticket,
+    onUpdate: handlePolledTicket,
+  });
+
+  if (loading && !ticket) {
     return <LoadingView message="Đang tải vé điện tử..." />;
   }
 
-  if (error || !ticket) {
+  if (!ticket) {
     return <ErrorView message={error ?? 'Không tìm thấy vé.'} />;
   }
 
@@ -209,6 +244,8 @@ export function TicketDetailScreen({ route, navigation }: Props) {
         </View>
       </View>
 
+      {error ? <InlineNotice tone="error" message={error} /> : null}
+
       {display.cancelled ? (
         <InlineNotice
           tone={display.refunded ? 'success' : 'warning'}
@@ -220,6 +257,13 @@ export function TicketDetailScreen({ route, navigation }: Props) {
           ]
             .filter(Boolean)
             .join(' ')}
+        />
+      ) : justCheckedIn ? (
+        <InlineNotice
+          tone="success"
+          message={`Soát vé thành công · Ghế ${ticket.ky_hieu_ghe} · Tài xế ${ticket.ten_tai_xe}${
+            ticket.thoi_gian_soat_ve ? ` · ${formatDateTime(ticket.thoi_gian_soat_ve)}` : ''
+          }.`}
         />
       ) : checkedIn ? (
         <InlineNotice

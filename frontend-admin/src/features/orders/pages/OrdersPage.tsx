@@ -19,7 +19,7 @@ import {
   type TableColumnsType,
 } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { QueryErrorAlert } from '@/components/common/QueryErrorAlert';
 import { TableToolbar } from '@/components/common/TableToolbar';
@@ -27,6 +27,7 @@ import { OrderStatusTag, PaymentStatusTag } from '@/components/common/StatusTag'
 import { useAuthStore } from '@/features/auth/auth.store';
 import { canConfirmCash } from '@/lib/roles';
 import { formatCurrency, formatDateTime } from '@/lib/format';
+import { usePageVisibility } from '@/lib/use-page-visibility';
 import type {
   BookingDetail,
   BookingListItem,
@@ -142,13 +143,40 @@ export function OrdersPage() {
     [dateRange, pagination, search, status],
   );
 
+  const pageVisible = usePageVisibility();
   const bookingsQuery = useBookings(filters);
-  const detailQuery = useBookingDetail(detailId);
+  const detailQuery = useBookingDetail(detailId, pageVisible);
   const cancelMutation = useCancelBooking();
   const cashMutation = useConfirmCashBooking();
   const refundMutation = useRefundBooking();
   const canCash = user ? canConfirmCash(user.ten_vai_tro) : false;
   const detail = detailQuery.data;
+  const previousTicketCheckinRef = useRef<Map<string, string> | null>(null);
+
+  useEffect(() => {
+    if (!detail) {
+      previousTicketCheckinRef.current = null;
+      return;
+    }
+
+    const currentStatuses = new Map(
+      detail.chi_tiet_ve.map((ticket) => [ticket.ma_ve, ticket.trang_thai_soat_ve]),
+    );
+    const previousStatuses = previousTicketCheckinRef.current;
+
+    if (previousStatuses) {
+      for (const ticket of detail.chi_tiet_ve) {
+        if (
+          ticket.trang_thai_soat_ve === 'DA_LEN_XE' &&
+          previousStatuses.get(ticket.ma_ve) !== 'DA_LEN_XE'
+        ) {
+          message.success(`Ghế ${ticket.ky_hieu_ghe} vừa được soát vé lên xe`);
+        }
+      }
+    }
+
+    previousTicketCheckinRef.current = currentStatuses;
+  }, [detail, message]);
 
   if (!user) {
     return null;
@@ -438,7 +466,7 @@ export function OrdersPage() {
         title={detail ? `Đơn ${detail.ma_dinh_danh_don}` : 'Chi tiết đơn vé'}
         open={Boolean(detailId)}
         width={560}
-        loading={detailQuery.isFetching}
+        loading={detailQuery.isLoading}
         onClose={() => setDetailId(null)}
         extra={
           detail ? (

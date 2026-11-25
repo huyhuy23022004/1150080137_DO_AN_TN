@@ -1,7 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { bookingsApi } from '@/api/endpoints/bookings';
 import { queryKeys } from '@/api/query-keys';
-import type { BookingListFilters } from '@/types/booking';
+import type { BookingDetail, BookingListFilters } from '@/types/booking';
+
+const CHECKIN_POLL_INTERVAL_MS = 3_000;
+
+export function bookingNeedsCheckinPolling(booking: BookingDetail | undefined): boolean {
+  if (!booking || booking.trang_thai_don !== 'DA_THANH_TOAN') {
+    return false;
+  }
+
+  return booking.chi_tiet_ve.some(
+    (ticket) => ticket.trang_thai_ve === 'HIEU_LUC' && ticket.trang_thai_soat_ve !== 'DA_LEN_XE',
+  );
+}
 
 export function useBookings(filters: BookingListFilters) {
   return useQuery({
@@ -11,11 +23,16 @@ export function useBookings(filters: BookingListFilters) {
   });
 }
 
-export function useBookingDetail(id: string | null) {
+export function useBookingDetail(id: string | null, pollingEnabled = false) {
   return useQuery({
     queryKey: queryKeys.bookings.detail(id ?? ''),
     queryFn: () => bookingsApi.getById(id as string),
     enabled: Boolean(id),
+    refetchInterval: (query) =>
+      pollingEnabled && bookingNeedsCheckinPolling(query.state.data)
+        ? CHECKIN_POLL_INTERVAL_MS
+        : false,
+    refetchIntervalInBackground: false,
   });
 }
 
