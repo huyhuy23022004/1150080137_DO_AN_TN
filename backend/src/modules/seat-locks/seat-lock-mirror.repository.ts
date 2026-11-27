@@ -45,6 +45,24 @@ export class SeatLockMirrorRepository implements SeatLockMirrorPort {
     }));
   }
 
+  public async findExpiredEntries(limit = 500): Promise<SeatLockMirrorEntry[]> {
+    const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 1_000));
+    const [rows] = await this.executor.execute<MirrorRow[]>(
+      `SELECT \`ma_chuyen\`, \`ky_hieu_ghe\`, \`ma_nguoi_dung\`, \`thoi_gian_het_han\`
+       FROM \`giu_cho_tam_thoi\`
+       WHERE \`thoi_gian_het_han\` <= UTC_TIMESTAMP()
+       ORDER BY \`thoi_gian_het_han\` ASC
+       LIMIT ${safeLimit}`,
+    );
+
+    return rows.map((row) => ({
+      ma_chuyen: Number(row.ma_chuyen),
+      ky_hieu_ghe: String(row.ky_hieu_ghe),
+      owner_ref: String(row.ma_nguoi_dung),
+      expires_at: new Date(toIsoUtc(row.thoi_gian_het_han) ?? String(row.thoi_gian_het_han)),
+    }));
+  }
+
   public async upsertMany(entries: SeatLockMirrorEntry[]): Promise<void> {
     if (entries.length === 0) {
       return;

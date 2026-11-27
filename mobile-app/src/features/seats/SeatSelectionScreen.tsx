@@ -103,6 +103,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
   const [pendingCode, setPendingCode] = useState<string | null>(null);
   const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null);
   const [now, setNow] = useState<number | null>(null);
+  const [canExtend, setCanExtend] = useState(false);
   const [extending, setExtending] = useState(false);
   const [activeFloor, setActiveFloor] = useState(1);
   const [reloadKey, setReloadKey] = useState(0);
@@ -306,6 +307,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
       if (event.danh_sach_ghe.some((code) => selectedRef.current.includes(code))) {
         setNow(null);
         setHoldExpiresAt(event.expires_at);
+        setCanExtend(event.can_extend);
       }
     };
 
@@ -437,8 +439,16 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
     const clockTimer = setInterval(updateClock, 1_000);
     const expiryTimer = setTimeout(
       () => {
+        const socket = socketRef.current;
+        const codes = selectedRef.current;
+
+        if (socket?.connected && codes.length > 0) {
+          void releaseSeats(socket, tripId, ownerRefRef.current, codes).catch(() => undefined);
+        }
+
         setHoldExpiresAt(null);
         setNow(null);
+        setCanExtend(false);
         changeSelection(() => []);
 
         void refreshSeatMap();
@@ -452,7 +462,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
       clearInterval(clockTimer);
       clearTimeout(expiryTimer);
     };
-  }, [changeSelection, holdExpiresAt, refreshSeatMap]);
+  }, [changeSelection, holdExpiresAt, refreshSeatMap, tripId]);
 
   const handleSeatPress = async (seat: TripSeat) => {
     if (pendingCode) {
@@ -489,6 +499,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
           if (selectedRef.current.length === 0) {
             setHoldExpiresAt(null);
             setNow(null);
+            setCanExtend(false);
           }
         } else {
           Alert.alert('Không thể bỏ ghế', ack.message ?? 'Vui lòng thử lại.');
@@ -506,6 +517,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
         if (ack.data?.expires_at) {
           setNow(null);
           setHoldExpiresAt(ack.data.expires_at);
+          setCanExtend(ack.data.can_extend);
         }
       } else {
         Alert.alert('Không thể giữ ghế', ack.message ?? 'Ghế có thể vừa được người khác chọn.');
@@ -531,11 +543,13 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
       if (ack.success && ack.data?.expires_at) {
         setNow(null);
         setHoldExpiresAt(ack.data.expires_at);
-        Alert.alert('Đã gia hạn', 'Thời gian giữ ghế đã được gia hạn thêm.');
+        setCanExtend(ack.data.can_extend);
+        Alert.alert('Đã gia hạn', 'Thời gian giữ ghế đã được gia hạn thêm 5 phút.');
       } else {
         Alert.alert('Không thể gia hạn', ack.message ?? 'Vui lòng chọn lại ghế.');
         setHoldExpiresAt(null);
         setNow(null);
+        setCanExtend(false);
         changeSelection(() => []);
         await refreshSeatMap();
       }
@@ -695,7 +709,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
 
         <InlineNotice
           tone="info"
-          message={`Bạn có thể chọn tối đa ${MAX_SEATS} ghế. Ghế được giữ tạm trong 10 phút và tự động giải phóng nếu chưa đặt vé.`}
+          message={`Bạn có thể chọn tối đa ${MAX_SEATS} ghế. Ghế được giữ tạm trong 5 phút, gia hạn tối đa 1 lần và tự động giải phóng nếu chưa đặt vé.`}
         />
       </ScrollView>
 
@@ -743,9 +757,11 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
               }
             />
             <Button
-              title="Gia hạn giữ ghế"
+              title={canExtend ? 'Gia hạn giữ ghế' : 'Đã dùng lượt gia hạn (1/1)'}
+              testID="extend-hold-button"
               variant="secondary"
               loading={extending}
+              disabled={!canExtend}
               onPress={() => {
                 void handleExtend();
               }}

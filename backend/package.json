@@ -25,6 +25,9 @@
     "db:seed:prod": "node dist/db/seed.js",
     "db:seed:analytics": "tsx src/db/seed-demo-analytics.ts",
     "db:seed:nov25-week": "tsx src/db/seed-nov25-week.ts",
+    "db:seed:return-routes": "tsx src/db/seed-return-routes.ts",
+    "db:seed:branch-scope": "tsx src/db/seed-branch-scope-staff.ts",
+    "db:seed:dashboard-gap": "tsx src/db/seed-dashboard-gap.ts",
     "db:setup": "npm run db:migrate && npm run db:seed"
   },
   "dependencies": {

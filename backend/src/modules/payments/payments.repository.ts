@@ -13,6 +13,7 @@ interface OrderRow extends RowDataPacket {
   ma_dinh_danh_don: string;
   ma_khach_hang: string | number | null;
   ma_chi_nhanh_ban: number | null;
+  tinh_thanh_chi_nhanh_ban: string | null;
   trang_thai_don: string;
   tong_tien: string;
   thoi_gian_tao: string;
@@ -25,6 +26,7 @@ interface IdRow extends RowDataPacket {
 interface SeatRow extends RowDataPacket {
   ma_chuyen: number;
   ky_hieu_ghe: string;
+  tinh_di: string;
 }
 
 interface PaymentRow extends RowDataPacket {
@@ -38,6 +40,11 @@ interface PaymentRow extends RowDataPacket {
 
 const ORDER_COLUMNS = `
   \`ma_don_ve\`, \`ma_dinh_danh_don\`, \`ma_khach_hang\`, \`ma_chi_nhanh_ban\`,
+  (
+    SELECT b.\`tinh_thanh\` FROM \`chi_nhanh\` b
+    WHERE b.\`ma_chi_nhanh\` = \`don_dat_ve\`.\`ma_chi_nhanh_ban\`
+    LIMIT 1
+  ) AS \`tinh_thanh_chi_nhanh_ban\`,
   \`trang_thai_don\`, \`tong_tien\`, \`thoi_gian_tao\`
 `;
 
@@ -63,11 +70,14 @@ export class PaymentRepository implements PaymentRepositoryPort {
       ma_dinh_danh_don: String(row.ma_dinh_danh_don),
       ma_khach_hang: row.ma_khach_hang === null ? null : String(row.ma_khach_hang),
       ma_chi_nhanh_ban: row.ma_chi_nhanh_ban === null ? null : Number(row.ma_chi_nhanh_ban),
+      tinh_thanh_chi_nhanh_ban:
+        row.tinh_thanh_chi_nhanh_ban === null ? null : String(row.tinh_thanh_chi_nhanh_ban),
       trang_thai_don: String(row.trang_thai_don),
       tong_tien: String(row.tong_tien),
       thoi_gian_tao: toIsoUtc(row.thoi_gian_tao) ?? String(row.thoi_gian_tao),
       ma_chuyen: seats.ma_chuyen,
       danh_sach_ghe: seats.danh_sach_ghe,
+      tinh_di: seats.tinh_di,
     };
   }
 
@@ -171,12 +181,14 @@ export class PaymentRepository implements PaymentRepositoryPort {
   public async findOrderSeats(
     orderId: string,
     executor: DbExecutor = pool,
-  ): Promise<{ ma_chuyen: number | null; danh_sach_ghe: string[] }> {
+  ): Promise<{ ma_chuyen: number | null; danh_sach_ghe: string[]; tinh_di: string | null }> {
     const [rows] = await executor.execute<SeatRow[]>(
-      `SELECT \`ma_chuyen\`, \`ky_hieu_ghe\`
-       FROM \`chi_tiet_ve\`
-       WHERE \`ma_don_ve\` = ? AND \`trang_thai_ve\` = 'HIEU_LUC'
-       ORDER BY \`ma_ve\` ASC`,
+      `SELECT ct.\`ma_chuyen\`, ct.\`ky_hieu_ghe\`, t.\`tinh_di\`
+       FROM \`chi_tiet_ve\` ct
+       INNER JOIN \`chuyen_xe\` c ON c.\`ma_chuyen\` = ct.\`ma_chuyen\`
+       INNER JOIN \`tuyen_duong\` t ON t.\`ma_tuyen\` = c.\`ma_tuyen\`
+       WHERE ct.\`ma_don_ve\` = ? AND ct.\`trang_thai_ve\` = 'HIEU_LUC'
+       ORDER BY ct.\`ma_ve\` ASC`,
       [orderId],
     );
 
@@ -185,6 +197,7 @@ export class PaymentRepository implements PaymentRepositoryPort {
     return {
       ma_chuyen: first ? Number(first.ma_chuyen) : null,
       danh_sach_ghe: rows.map((row) => String(row.ky_hieu_ghe)),
+      tinh_di: first ? String(first.tinh_di) : null,
     };
   }
 }

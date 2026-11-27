@@ -12,6 +12,7 @@ interface AuthState {
   user: AdminUser | null;
   login: (input: LoginInput) => Promise<void>;
   bootstrap: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
   setSession: (payload: AuthPayload) => void;
@@ -79,6 +80,16 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     })();
 
     return bootstrapPromise;
+  },
+
+  refreshProfile: async () => {
+    const profile = await authApi.getProfile();
+
+    if (!isAdminRole(profile.ten_vai_tro)) {
+      throw new Error('Tài khoản không có quyền truy cập trang quản trị');
+    }
+
+    set({ user: toAdminUser(profile) });
   },
 
   logout: async () => {

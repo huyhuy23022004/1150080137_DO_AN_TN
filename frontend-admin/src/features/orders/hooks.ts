@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { bookingsApi } from '@/api/endpoints/bookings';
+import { paymentsApi } from '@/api/endpoints/payments';
 import { queryKeys } from '@/api/query-keys';
 import type { BookingDetail, BookingListFilters } from '@/types/booking';
 
@@ -45,6 +46,12 @@ export function useCancelBooking() {
       queryClient.setQueryData(queryKeys.bookings.detail(booking.ma_don_ve), booking);
       return queryClient.invalidateQueries({ queryKey: queryKeys.bookings.all });
     },
+  });
+}
+
+export function useCreateVnpayPayment() {
+  return useMutation({
+    mutationFn: (id: string) => paymentsApi.createVnpayUrl(id),
   });
 }
 

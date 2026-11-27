@@ -49,9 +49,15 @@ export const payrollApi = {
   },
 
   async createConfig(input: CreatePayrollConfigInput): Promise<PayrollConfigRecord> {
+    const { ma_vai_tro, ma_nguoi_dung, ...rest } = input;
+    const payload: CreatePayrollConfigInput = {
+      ...rest,
+      ...(ma_vai_tro !== null && ma_vai_tro !== undefined ? { ma_vai_tro } : {}),
+      ...(ma_nguoi_dung !== null && ma_nguoi_dung !== undefined ? { ma_nguoi_dung } : {}),
+    };
     const response = await http.post<ApiEnvelope<{ cau_hinh_luong: PayrollConfigRecord }>>(
       '/payroll/configs',
-      input,
+      payload,
     );
     return response.data.data.cau_hinh_luong;
   },

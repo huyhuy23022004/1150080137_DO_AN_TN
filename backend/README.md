@@ -4,7 +4,7 @@ Backend API cho hệ thống quản lý đặt vé xe trực tuyến (đồ án 
 
 - **Stack:** Node.js 20+, TypeScript, Express 5, MySQL 8.0 (`mysql2/promise`, raw SQL), Redis 7 (`ioredis`), JWT, bcrypt, qrcode, exceljs.
 - **Kiến trúc:** Controller → Service → Repository. Redis là advisory lock, DB `UNIQUE` là nguồn xác thực cuối cùng.
-- **Phạm vi hiện tại:** Phase 1 - Auth; Phase 2 - Danh mục xe/tuyến/chuyến, chi nhánh, người dùng; Phase 3 - Giữ ghế realtime, đặt vé, tiền mặt; Phase 4 - VNPAY, QR; Phase 5 - Hoàn tiền, hủy chuyến, thống kê, Excel; Phase 6 - Ca làm việc và bảng lương.
+- **Phạm vi hiện tại:** đã hoàn thành toàn bộ luồng Auth/RBAC, danh mục & chuyến, giữ ghế realtime, đặt vé, VNPAY Sandbox/tiền mặt, QR check-in, hoàn tiền một phần/toàn bộ, Dashboard tài chính, ca làm việc và bảng lương.
 
 Kế hoạch kiến trúc đầy đủ: `../docs/ARCHITECTURE_PLAN.md`.
 
@@ -87,8 +87,8 @@ npm run db:seed
 - `database/migrations/004_trip_cancellation_reason.sql`: `ly_do_huy`, `thoi_gian_huy`, index job hủy chuyến.
 - `database/migrations/005_payroll_config.sql`: bảng `cau_hinh_luong`, cột snapshot/điều chỉnh lương.
 - `database/migrations/006_password_reset_otp.sql`: bảng `yeu_cau_dat_lai_mat_khau` lưu hash OTP quên mật khẩu.
-- Tổng hiện tại: **17 bảng**.
-- `database/seeds/001_base_data.sql`: vai trò, chi nhánh, xe, sơ đồ ghế Limousine 34 chỗ, các tuyến TP. Hồ Chí Minh ↔ Lâm Đồng/Cần Thơ/Vũng Tàu/Khánh Hòa.
+- Tổng hiện tại: **18 bảng**.
+- `database/seeds/001_base_data.sql`: vai trò, chi nhánh, xe, sơ đồ ghế Limousine 34 chỗ, 8 tuyến hai chiều TP. Hồ Chí Minh ↔ Lâm Đồng/Cần Thơ/Vũng Tàu/Khánh Hòa.
 - Seed admin được tạo từ `ADMIN_PHONE` / `ADMIN_PASSWORD` / `ADMIN_EMAIL` (bỏ qua nếu thiếu hoặc đã tồn tại; tài khoản cũ được bổ sung email nếu đang NULL).
 - `SEED_DEMO_DATA=true` tạo thêm 9 tài khoản demo đủ 6 vai trò, 3 chuyến sắp chạy, ca làm việc, bảng lương mẫu và cấu hình lương mặc định hiệu lực từ `2026-01-01`. Mật khẩu demo dùng chung `ADMIN_PASSWORD` (local mặc định `Admin@123456`).
 
@@ -150,22 +150,25 @@ Compose sẽ khởi động MySQL, Redis, chạy migration + seed, rồi chạy 
 
 ## 6. Scripts
 
-| Script                       | Mô tả                                  |
-| ---------------------------- | -------------------------------------- |
-| `npm run dev`                | Chạy dev với `tsx watch`               |
-| `npm run build`              | Compile TypeScript sang `dist/`        |
-| `npm start`                  | Chạy bản build                         |
-| `npm run typecheck`          | Kiểm tra TypeScript                    |
-| `npm run lint`               | ESLint                                 |
-| `npm run format`             | Prettier                               |
-| `npm test`                   | Chạy unit + integration tests (Vitest) |
-| `npm run db:migrate`         | Chạy migration                         |
-| `npm run db:seed`            | Chạy seed                              |
-| `npm run db:seed:analytics`  | Seed lịch sử Dashboard 08–11/2026      |
-| `npm run db:seed:nov25-week` | Seed chuyến 25/11 và lịch 26/11–02/12  |
-| `npm run db:setup`           | Migration + seed                       |
+| Script                          | Mô tả                                  |
+| ------------------------------- | -------------------------------------- |
+| `npm run dev`                   | Chạy dev với `tsx watch`               |
+| `npm run build`                 | Compile TypeScript sang `dist/`        |
+| `npm start`                     | Chạy bản build                         |
+| `npm run typecheck`             | Kiểm tra TypeScript                    |
+| `npm run lint`                  | ESLint                                 |
+| `npm run format`                | Prettier                               |
+| `npm test`                      | Chạy unit + integration tests (Vitest) |
+| `npm run db:migrate`            | Chạy migration                         |
+| `npm run db:seed`               | Chạy seed                              |
+| `npm run db:seed:analytics`     | Seed lịch sử Dashboard 08–11/2026      |
+| `npm run db:seed:nov25-week`    | Seed lịch khứ hồi 25/11–02/12          |
+| `npm run db:seed:return-routes` | Bổ sung 4 tuyến chiều về idempotent    |
+| `npm run db:seed:branch-scope`  | Bổ sung chi nhánh/nhân sự đa tỉnh      |
+| `npm run db:seed:dashboard-gap` | Lấp khoảng hụt Dashboard 26–27/11      |
+| `npm run db:setup`              | Migration + seed                       |
 
-## 7. Auth API (Phase 1)
+## 7. Auth API
 
 Base path: `/api/v1/auth`
 
@@ -241,7 +244,7 @@ curl -i -X POST http://localhost:3000/api/v1/auth/refresh \
 
 Khi dùng trình duyệt, cookie được gửi tự động nếu `fetch` có `credentials: 'include'`.
 
-## 8. Danh mục & chuyến xe (Phase 2)
+## 8. Danh mục & chuyến xe
 
 ### API công khai
 
@@ -306,7 +309,7 @@ Quy tắc nghiệp vụ:
 - Trạng thái chuyến: `SAP_CHAY` → `DANG_CHAY` → `HOAN_THANH`; `SAP_CHAY` → `HUY`.
 - `QUAN_LY_CHI_NHANH` chỉ thấy và phân công tài xế thuộc chi nhánh của mình.
 
-## 9. Chi nhánh, người dùng & giữ ghế (Phase 3)
+## 9. Chi nhánh, người dùng & giữ ghế
 
 ### API chi nhánh
 
@@ -347,7 +350,8 @@ Quy tắc nghiệp vụ:
 - Nhân viên bán tại quầy: đơn `DA_THANH_TOAN`, thanh toán `TIEN_MAT` + `THANH_CONG` ngay.
 - Giá vé tính server-side bằng `decimal.js`; ghế `THUONG` dùng `gia_ve_co_ban`, ghế `VIP` phụ thu 20% và làm tròn đến 1.000đ. Quy tắc áp dụng cho `/bookings/quote`, `chi_tiet_ve.gia_ve` và `don_dat_ve.tong_tien`; tổng tiền trả dạng string.
 - Mã đơn dạng `MIKEY + YYMMDD + sequence` lấy từ Redis; `ma_qr_kiem_tra` ký HMAC-SHA256.
-- Job nền tự hủy đơn quá hạn, job dọn `giu_cho_tam_thoi` chạy định kỳ.
+- Ghế giữ tạm mặc định **5 phút** (`SEAT_LOCK_TTL_SECONDS=300`); mỗi lượt giữ được gia hạn tối đa **1 lần (+5 phút)**. Job nền dọn ghế hết hạn, broadcast `seat:released` với `reason: EXPIRED`.
+- Job nền tự hủy đơn `CHO_THANH_TOAN` quá hạn mỗi **30 giây**, dùng `NOW()` của MySQL để tránh lệch UTC/+07; đơn quá hạn cũng được lazy-expire khi đọc danh sách/chi tiết hoặc tạo lại link VNPAY.
 - Hoàn tiền lưu `so_tien_hoan`, `ly_do_hoan`, `thoi_gian_hoan`, `nguoi_hoan`; vé `DA_HUY`/`DA_HOAN_TIEN`, giải phóng ghế, broadcast `seat:released`.
 - Redis không khả dụng: giữ ghế/đặt vé trả `503` (`SEAT_LOCK_UNAVAILABLE`), xem sơ đồ ghế vẫn hoạt động.
 
@@ -355,20 +359,20 @@ Quy tắc nghiệp vụ:
 
 Kết nối tới `SOCKET_PATH` (mặc định `/socket.io`). Có thể gửi access token qua `auth.token` hoặc header `Authorization: Bearer`; khách vãng lai vẫn xem/giữ ghế được.
 
-| Hướng | Event           | Payload                                                 |
-| ----- | --------------- | ------------------------------------------------------- |
-| C→S   | `trip:join`     | `{ma_chuyen}` — ack trả `so_do_ghe`                     |
-| C→S   | `trip:leave`    | `{ma_chuyen}`                                           |
-| C→S   | `seat:hold`     | `{ma_chuyen, danh_sach_ghe, owner_ref}`                 |
-| C→S   | `seat:extend`   | `{ma_chuyen, owner_ref}`                                |
-| C→S   | `seat:release`  | `{ma_chuyen, danh_sach_ghe?, owner_ref}`                |
-| S→C   | `seat:held`     | `{ma_chuyen, danh_sach_ghe, expires_at, ttl_seconds}`   |
-| S→C   | `seat:released` | `{ma_chuyen, danh_sach_ghe, reason}`                    |
-| S→C   | `seat:booked`   | `{ma_chuyen, danh_sach_ghe, ma_don_ve, trang_thai_don}` |
+| Hướng | Event           | Payload                                                                                               |
+| ----- | --------------- | ----------------------------------------------------------------------------------------------------- |
+| C→S   | `trip:join`     | `{ma_chuyen}` — ack trả `so_do_ghe`                                                                   |
+| C→S   | `trip:leave`    | `{ma_chuyen}`                                                                                         |
+| C→S   | `seat:hold`     | `{ma_chuyen, danh_sach_ghe, owner_ref}`                                                               |
+| C→S   | `seat:extend`   | `{ma_chuyen, owner_ref}`                                                                              |
+| C→S   | `seat:release`  | `{ma_chuyen, danh_sach_ghe?, owner_ref}`                                                              |
+| S→C   | `seat:held`     | `{ma_chuyen, danh_sach_ghe, expires_at, ttl_seconds, extend_count, extensions_remaining, can_extend}` |
+| S→C   | `seat:released` | `{ma_chuyen, danh_sach_ghe, reason}`                                                                  |
+| S→C   | `seat:booked`   | `{ma_chuyen, danh_sach_ghe, ma_don_ve, trang_thai_don}`                                               |
 
 Mọi sự kiện C→S nhận ack `{success:true,data}` hoặc `{success:false,code,message,details?}`. Redis adapter được bật khi Redis sẵn sàng; `owner_ref` không broadcast cho client khác.
 
-## 10. VNPAY, soát vé, thống kê, Excel & bảng lương (Phase 4–6)
+## 10. VNPAY, soát vé, thống kê, Excel & bảng lương
 
 ### Thanh toán VNPAY Sandbox
 
@@ -399,7 +403,7 @@ Mọi sự kiện C→S nhận ack `{success:true,data}` hoặc `{success:false,
 
 - QR ký HMAC-SHA256 bằng `QR_SECRET`; check-in xác minh chữ ký, đúng chuyến, đúng tài xế được phân công, đơn đã thanh toán, vé còn hiệu lực.
 - Quét lại vé đã lên xe trả `already_checked_in: true` (idempotent), không ghi đè tài xế/thời gian.
-- Chỉ cho check-in trong khoảng `QR_CHECKIN_OPEN_HOURS_BEFORE` giờ trước và `QR_CHECKIN_CLOSE_HOURS_AFTER` giờ sau giờ xuất bến.
+- Chỉ cho check-in từ `QR_CHECKIN_OPEN_MINUTES_BEFORE` phút trước giờ xuất bến (mặc định 120 phút) và khi chuyến ở trạng thái `SAP_CHAY` hoặc `DANG_CHAY`; chặn chuyến `HOAN_THANH`/`HUY`.
 - Danh sách hành khách trả kèm `tong_so_hanh_khach`, `da_len_xe`, `chua_len_xe`.
 
 ### Thống kê doanh thu
@@ -544,11 +548,11 @@ Unit test dùng in-memory fake, không cần MySQL/Redis:
 - Socket.IO: join room, ack snapshot, broadcast `seat:held` không lộ `owner_ref`, validation qua ack.
 - Race condition: hai đơn đồng thời cùng ghế chỉ một đơn thành công (`ER_DUP_ENTRY` → `BOOKING_SEAT_CONFLICT`).
 
-Hiện trạng: **190 test / 31 file**; typecheck, lint, format check, build pass.
+Hiện trạng: **255 test / 37 file**; typecheck, lint, format check, build pass.
 
 Các test cần hạ tầng thật (Redis Lua atomic, MySQL transaction) nên chạy thêm trong CI có service containers.
 
-## 14. Phase tiếp theo
+## 14. Hướng phát triển tiếp theo
 
 - Bổ sung thanh toán trực tuyến khác ngoài VNPAY nếu cần.
 - Hoàn thiện báo cáo PDF và dashboard realtime.

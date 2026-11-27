@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '../../src/common/errors/error-codes';
+import { publishSeatReleased } from '../../src/realtime/events';
 import { seatLockKey } from '../../src/utils/redis-keys';
 import { SeatLockService } from '../../src/modules/seat-locks/seat-locks.service';
 import type {
@@ -8,6 +9,12 @@ import type {
   SeatLockStorePort,
 } from '../../src/modules/seat-locks/seat-locks.types';
 import type { SeatRecord } from '../../src/modules/vehicle-types/vehicle-types.types';
+
+vi.mock('../../src/realtime/events', () => ({
+  publishSeatReleased: vi.fn(),
+}));
+
+const publishSeatReleasedMock = vi.mocked(publishSeatReleased);
 
 const NOW = new Date('2026-10-21T08:00:00.000Z');
 
@@ -28,11 +35,16 @@ function createHarness() {
     removeFromSession: vi.fn(async () => undefined),
     getSessionMembers: vi.fn(async () => []),
     saveMeta: vi.fn(async () => undefined),
+    resetExtension: vi.fn(async () => undefined),
+    getExtensionCount: vi.fn(async () => 0),
+    tryIncrementExtension: vi.fn(async () => ({ allowed: true, count: 1 })),
+    clearExtension: vi.fn(async () => undefined),
   };
 
   const mirror: SeatLockMirrorPort = {
     findActiveSeatCodes: vi.fn(async () => new Set<string>()),
     findActiveEntries: vi.fn(async () => []),
+    findExpiredEntries: vi.fn(async () => []),
     upsertMany: vi.fn(async () => undefined),
     deleteMany: vi.fn(async () => undefined),
     deleteExpired: vi.fn(async () => 0),
@@ -54,8 +66,7 @@ function createHarness() {
     store,
     mirror,
     catalog,
-    ttlSeconds: 480,
-    maxExtendSeconds: 900,
+    ttlSeconds: 300,
     maxSeatsPerOrder: 5,
     tripBookingCloseMinutes: 30,
     now: () => NOW,
@@ -75,13 +86,17 @@ describe('SeatLockService', () => {
     });
 
     expect(result.danh_sach_ghe).toEqual(['A1', 'A2']);
-    expect(result.ttl_seconds).toBe(480);
-    expect(result.expires_at).toBe('2026-10-21T08:08:00.000Z');
+    expect(result.ttl_seconds).toBe(300);
+    expect(result.expires_at).toBe('2026-10-21T08:05:00.000Z');
+    expect(result.extend_count).toBe(0);
+    expect(result.extensions_remaining).toBe(1);
+    expect(result.can_extend).toBe(true);
     expect(harness.store.acquire).toHaveBeenCalledWith(
       [seatLockKey(10, 'A1'), seatLockKey(10, 'A2')],
       'hold_owner_12345',
-      480_000,
+      300_000,
     );
+    expect(harness.store.resetExtension).toHaveBeenCalledWith('hold_owner_12345', 10, 300);
     expect(harness.mirror.upsertMany).toHaveBeenCalledTimes(1);
     expect(harness.store.saveMeta).toHaveBeenCalledTimes(1);
   });
@@ -151,16 +166,47 @@ describe('SeatLockService', () => {
     harness.store.getTripLocks = vi.fn(async () => [
       { ky_hieu_ghe: 'A1', owner_ref: 'hold_owner_12345', ttl_ms: 60_000 },
     ]);
-    harness.mirror.findActiveSeatCodes = vi.fn(async () => new Set(['A2']));
+    harness.mirror.findActiveEntries = vi.fn(async () => [
+      {
+        ma_chuyen: 10,
+        ky_hieu_ghe: 'A2',
+        owner_ref: 'hold_owner_12345',
+        expires_at: new Date('2026-10-21T08:03:00.000Z'),
+      },
+    ]);
 
     const seats = await harness.service.getActiveSeatCodes(10);
+    const expirations = await harness.service.getActiveSeatExpirations(10);
 
     expect([...seats].sort()).toEqual(['A1', 'A2']);
+    expect(expirations.get('A1')).toBe('2026-10-21T08:01:00.000Z');
+    expect(expirations.get('A2')).toBe('2026-10-21T08:03:00.000Z');
   });
 
-  it('gia hạn giữ ghế theo các ghế trong session', async () => {
+  it('bỏ qua ghế đã hết hạn khi đọc sơ đồ', async () => {
+    const harness = createHarness();
+    harness.store.getTripLocks = vi.fn(async () => []);
+    harness.mirror.findActiveEntries = vi.fn(async () => [
+      {
+        ma_chuyen: 10,
+        ky_hieu_ghe: 'A1',
+        owner_ref: 'hold_owner_12345',
+        expires_at: new Date('2026-10-21T07:59:59.000Z'),
+      },
+    ]);
+
+    const expirations = await harness.service.getActiveSeatExpirations(10);
+
+    expect(expirations.size).toBe(0);
+  });
+
+  it('gia hạn giữ ghế lần 1 thành công và khóa lần 2', async () => {
     const harness = createHarness();
     harness.store.getSessionMembers = vi.fn(async () => ['10:A1', '10:A2']);
+    harness.store.getTripLocks = vi.fn(async () => [
+      { ky_hieu_ghe: 'A1', owner_ref: 'hold_owner_12345', ttl_ms: 120_000 },
+      { ky_hieu_ghe: 'A2', owner_ref: 'hold_owner_12345', ttl_ms: 120_000 },
+    ]);
 
     const result = await harness.service.extend({
       ma_chuyen: 10,
@@ -168,11 +214,81 @@ describe('SeatLockService', () => {
     });
 
     expect(result.danh_sach_ghe).toEqual(['A1', 'A2']);
-    expect(result.ttl_seconds).toBe(900);
+    expect(result.ttl_seconds).toBe(420);
+    expect(result.expires_at).toBe('2026-10-21T08:07:00.000Z');
+    expect(result.extend_count).toBe(1);
+    expect(result.extensions_remaining).toBe(0);
+    expect(result.can_extend).toBe(false);
+    expect(harness.store.tryIncrementExtension).toHaveBeenCalledWith(
+      'hold_owner_12345',
+      10,
+      1,
+      600,
+    );
     expect(harness.store.extend).toHaveBeenCalledWith(
       [seatLockKey(10, 'A1'), seatLockKey(10, 'A2')],
       'hold_owner_12345',
-      900_000,
+      420_000,
     );
+
+    harness.store.tryIncrementExtension = vi.fn(async () => ({ allowed: false, count: 1 }));
+
+    await expect(
+      harness.service.extend({ ma_chuyen: 10, owner_ref: 'hold_owner_12345' }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.SEAT_LOCK_EXTEND_LIMIT,
+      message: expect.stringContaining('chỉ được gia hạn tối đa 1 lần'),
+    });
+    expect(harness.store.extend).toHaveBeenCalledTimes(1);
+  });
+
+  it('dọn và broadcast ghế hết hạn, sau đó giữ lại là lượt mới', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    publishSeatReleasedMock.mockClear();
+    const harness = createHarness();
+    const service = new SeatLockService({
+      store: harness.store,
+      mirror: harness.mirror,
+      catalog: harness.catalog,
+      ttlSeconds: 300,
+      maxSeatsPerOrder: 5,
+      tripBookingCloseMinutes: 30,
+      now: () => new Date(),
+    });
+    harness.mirror.findExpiredEntries = vi.fn(async () => [
+      {
+        ma_chuyen: 10,
+        ky_hieu_ghe: 'A1',
+        owner_ref: 'hold_owner_12345',
+        expires_at: new Date('2026-10-21T07:59:00.000Z'),
+      },
+    ]);
+    harness.mirror.deleteExpired = vi.fn(async () => 1);
+
+    const deleted = await service.sweepExpiredMirror();
+
+    expect(deleted).toBe(1);
+    expect(harness.store.release).toHaveBeenCalledWith([seatLockKey(10, 'A1')], 'hold_owner_12345');
+    expect(publishSeatReleasedMock).toHaveBeenCalledWith({
+      ma_chuyen: 10,
+      danh_sach_ghe: ['A1'],
+      reason: 'EXPIRED',
+    });
+
+    harness.store.getSessionMembers = vi.fn(async () => []);
+    harness.store.getExtensionCount = vi.fn(async () => 0);
+    const result = await service.hold({
+      ma_chuyen: 10,
+      danh_sach_ghe: ['A1'],
+      owner_ref: 'hold_owner_12345',
+    });
+
+    expect(result.extend_count).toBe(0);
+    expect(result.can_extend).toBe(true);
+    expect(harness.store.resetExtension).toHaveBeenCalledWith('hold_owner_12345', 10, 300);
+
+    vi.useRealTimers();
   });
 });

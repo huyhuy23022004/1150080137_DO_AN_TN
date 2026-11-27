@@ -1,4 +1,6 @@
 import type { PoolConnection } from 'mysql2/promise';
+import { HUB_PROVINCE } from '../../common/constants';
+import { isSameProvince } from '../../common/branch-scope';
 import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
 import { HTTP_STATUS } from '../../common/http-status';
@@ -21,21 +23,26 @@ import {
   type TripListFilters,
   type TripRecord,
   type TripRepositoryPort,
+  type TripScheduleCandidate,
   type TripSeatMap,
   type TripStatus,
+  type TripVehicleInfo,
 } from './trips.types';
 
 export interface TripServiceScope {
   all: boolean;
   ma_chi_nhanh: number | null;
+  tinh_thanh?: string | null;
 }
 
 export interface SeatHoldInspector {
   getActiveSeatCodes(tripId: number): Promise<Set<string>>;
+  getActiveSeatExpirations?(tripId: number): Promise<Map<string, string>>;
 }
 
 const DEFAULT_SEARCH_DAYS = 30;
 const MAX_TRIP_DURATION_MINUTES = 72 * 60;
+const TURNAROUND_BUFFER_MINUTES = 60;
 
 function invalidTime(message: string): AppError {
   return new AppError(HTTP_STATUS.UNPROCESSABLE_ENTITY, ERROR_CODES.TRIP_TIME_INVALID, message);
@@ -82,6 +89,167 @@ function parseTimes(startValue: string, endValue: string): { start: string; end:
   };
 }
 
+interface ScheduleConflict {
+  candidate: TripScheduleCandidate;
+  relation: 'overlap' | 'previous' | 'next';
+  earliestStart: string | null;
+  latestStart: string | null;
+}
+
+function scheduleMillis(value: string): number {
+  return new Date(toIsoUtc(value) ?? value).getTime();
+}
+
+function requiredTurnaroundMinutes(
+  previousDestination: string,
+  previousDurationMinutes: number,
+  nextOrigin: string,
+  nextDest: string,
+  nextDurationMinutes: number,
+): number {
+  if (previousDestination === nextOrigin) {
+    return TURNAROUND_BUFFER_MINUTES;
+  }
+
+  if (previousDestination !== HUB_PROVINCE && nextOrigin === HUB_PROVINCE) {
+    return previousDurationMinutes + TURNAROUND_BUFFER_MINUTES;
+  }
+
+  if (previousDestination === HUB_PROVINCE && nextOrigin !== HUB_PROVINCE) {
+    return nextDurationMinutes + TURNAROUND_BUFFER_MINUTES;
+  }
+
+  if (previousDestination !== nextDest) {
+    return previousDurationMinutes + nextDurationMinutes + TURNAROUND_BUFFER_MINUTES;
+  }
+
+  return previousDurationMinutes + TURNAROUND_BUFFER_MINUTES;
+}
+
+function formatVietnamDateTime(value: string): string {
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(value));
+}
+
+function evaluateScheduleConflict(
+  candidates: TripScheduleCandidate[],
+  input: {
+    start: string;
+    end: string;
+    tinh_di: string;
+    tinh_den: string;
+  },
+): ScheduleConflict | null {
+  const newStart = scheduleMillis(input.start);
+  const newEnd = scheduleMillis(input.end);
+  const newDuration = (newEnd - newStart) / 60_000;
+
+  for (const candidate of candidates) {
+    const candidateStart = scheduleMillis(candidate.thoi_gian_xuat_ben);
+    const candidateEnd = scheduleMillis(candidate.thoi_gian_den_du_kien);
+    const candidateDuration = (candidateEnd - candidateStart) / 60_000;
+
+    if (candidateStart < newEnd && candidateEnd > newStart) {
+      const required = requiredTurnaroundMinutes(
+        candidate.tinh_den,
+        candidateDuration,
+        input.tinh_di,
+        input.tinh_den,
+        newDuration,
+      );
+
+      return {
+        candidate,
+        relation: 'overlap',
+        earliestStart: new Date(candidateEnd + required * 60_000).toISOString(),
+        latestStart: null,
+      };
+    }
+
+    if (candidateEnd <= newStart) {
+      const required = requiredTurnaroundMinutes(
+        candidate.tinh_den,
+        candidateDuration,
+        input.tinh_di,
+        input.tinh_den,
+        newDuration,
+      );
+      const gap = (newStart - candidateEnd) / 60_000;
+
+      if (gap < required) {
+        return {
+          candidate,
+          relation: 'previous',
+          earliestStart: new Date(candidateEnd + required * 60_000).toISOString(),
+          latestStart: null,
+        };
+      }
+    }
+
+    if (candidateStart >= newEnd) {
+      const required = requiredTurnaroundMinutes(
+        input.tinh_den,
+        newDuration,
+        candidate.tinh_di,
+        candidate.tinh_den,
+        candidateDuration,
+      );
+      const gap = (candidateStart - newEnd) / 60_000;
+
+      if (gap < required) {
+        const latestEnd = candidateStart - required * 60_000;
+        return {
+          candidate,
+          relation: 'next',
+          earliestStart: null,
+          latestStart: new Date(latestEnd - newDuration * 60_000).toISOString(),
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+function conflictMessage(
+  subject: string,
+  conflict: ScheduleConflict,
+  input: {
+    start: string;
+    end: string;
+    tinh_di: string;
+    tinh_den: string;
+  },
+): string {
+  const candidate = conflict.candidate;
+
+  if (conflict.relation === 'next' && conflict.latestStart) {
+    const newDurationMinutes = (scheduleMillis(input.end) - scheduleMillis(input.start)) / 60_000;
+    const latestEnd = new Date(
+      scheduleMillis(conflict.latestStart) + newDurationMinutes * 60_000,
+    ).toISOString();
+
+    return `${subject} có chuyến kế tiếp tại ${candidate.tinh_di} lúc ${formatVietnamDateTime(candidate.thoi_gian_xuat_ben)}. Chuyến mới phải kết thúc trước ${formatVietnamDateTime(latestEnd)}, tức khởi hành muộn nhất ${formatVietnamDateTime(conflict.latestStart)} để đủ thời gian nghỉ/quay đầu.`;
+  }
+
+  const earliestStart = conflict.earliestStart
+    ? formatVietnamDateTime(conflict.earliestStart)
+    : 'không xác định';
+  const sameEndpoint = candidate.tinh_den === input.tinh_di;
+  const bufferDescription = sameEndpoint
+    ? `${TURNAROUND_BUFFER_MINUTES} phút nghỉ`
+    : `thời gian quay đầu + ${TURNAROUND_BUFFER_MINUTES} phút nghỉ`;
+
+  return `${subject} kết thúc tại ${candidate.tinh_den} lúc ${formatVietnamDateTime(candidate.thoi_gian_den_du_kien)}. Cần ${bufferDescription}; mốc khởi hành sớm nhất cho chuyến mới là ${earliestStart}.`;
+}
+
 function parsePrice(value: string | number): string {
   let price: string;
 
@@ -107,7 +275,21 @@ function parsePrice(value: string | number): string {
 }
 
 function normalizeScope(scope: TripServiceScope | undefined): TripServiceScope {
-  return scope ?? { all: true, ma_chi_nhanh: null };
+  return scope ?? { all: true, ma_chi_nhanh: null, tinh_thanh: null };
+}
+
+function ensureSalesScope(record: TripRecord, scope: TripServiceScope): void {
+  if (scope.all) {
+    return;
+  }
+
+  if (!scope.tinh_thanh || !isSameProvince(record.tinh_di, scope.tinh_thanh)) {
+    throw new AppError(
+      HTTP_STATUS.FORBIDDEN,
+      ERROR_CODES.FORBIDDEN,
+      'Bạn không có quyền bán vé cho chuyến xe thuộc chi nhánh khác',
+    );
+  }
 }
 
 function ensureBranchScope(record: TripRecord, scope: TripServiceScope): void {
@@ -188,6 +370,33 @@ export class TripService {
       items: result.items,
       meta: buildPaginationMeta(result.total, pagination),
     };
+  }
+
+  public async searchForSale(
+    query: {
+      tinh_di?: string;
+      tinh_den?: string;
+      ma_tuyen?: unknown;
+      ngay?: string;
+      page?: unknown;
+      limit?: unknown;
+    },
+    scopeValue?: TripServiceScope,
+  ): Promise<TripListResult> {
+    const scope = normalizeScope(scopeValue);
+
+    if (!scope.all && !scope.tinh_thanh) {
+      throw new AppError(
+        HTTP_STATUS.FORBIDDEN,
+        ERROR_CODES.FORBIDDEN,
+        'Tài khoản chưa được gán chi nhánh',
+      );
+    }
+
+    return this.search({
+      ...query,
+      tinh_di: scope.all ? query.tinh_di : (scope.tinh_thanh ?? undefined),
+    });
   }
 
   public async list(
@@ -466,6 +675,25 @@ export class TripService {
     return trip;
   }
 
+  public async getSaleById(id: number, scopeValue?: TripServiceScope): Promise<TripDetailRecord> {
+    const trip = await this.getById(id);
+    ensureSalesScope(trip, normalizeScope(scopeValue));
+    return trip;
+  }
+
+  public async assertSaleTripScope(id: number, scopeValue?: TripServiceScope): Promise<void> {
+    const trip = await this.repository.findById(id);
+    if (!trip) {
+      throw new AppError(
+        HTTP_STATUS.NOT_FOUND,
+        ERROR_CODES.TRIP_NOT_FOUND,
+        'Không tìm thấy chuyến xe',
+      );
+    }
+
+    ensureSalesScope(trip, normalizeScope(scopeValue));
+  }
+
   public async getPublicById(id: number): Promise<TripDetailRecord> {
     const trip = await this.getById(id);
 
@@ -579,7 +807,7 @@ export class TripService {
         );
       }
 
-      await this.validateAssignment(
+      const assignedVehicle = await this.validateAssignment(
         connection,
         {
           ma_tuyen: input.ma_tuyen,
@@ -592,19 +820,35 @@ export class TripService {
         id,
       );
 
-      const ticketCount = await this.repository.countTickets(id, connection);
-      const assignmentChanged =
+      const [ticketCount, heldSeatCodes] = await Promise.all([
+        this.repository.countTickets(id, connection),
+        this.repository.findHeldSeatCodes(id, connection),
+      ]);
+      const hasCommittedSeats = ticketCount > 0 || heldSeatCodes.size > 0;
+      const vehicleChanged = existing.ma_xe !== input.ma_xe;
+      const nonVehicleAssignmentChanged =
         existing.ma_tuyen !== input.ma_tuyen ||
-        existing.ma_xe !== input.ma_xe ||
         existing.ma_tai_xe !== driverId ||
         existing.thoi_gian_xuat_ben !== toIsoUtc(times.start) ||
         existing.thoi_gian_den_du_kien !== toIsoUtc(times.end);
 
-      if (ticketCount > 0 && assignmentChanged) {
+      if (hasCommittedSeats && nonVehicleAssignmentChanged) {
         throw new AppError(
           HTTP_STATUS.CONFLICT,
           ERROR_CODES.TRIP_IN_USE,
-          'Không thể thay đổi lịch hoặc phân công vì chuyến đã phát sinh vé',
+          'Không thể thay đổi tuyến, tài xế hoặc giờ chạy khi chuyến đã phát sinh vé hoặc ghế đang giữ. Chỉ được đổi xe thay thế.',
+        );
+      }
+
+      if (
+        hasCommittedSeats &&
+        vehicleChanged &&
+        existing.ma_loai_xe !== assignedVehicle.ma_loai_xe
+      ) {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.TRIP_IN_USE,
+          'Không thể đổi sang xe khác loại hoặc khác sơ đồ ghế khi chuyến đã có vé đặt hoặc ghế đang giữ. Vui lòng chọn xe cùng loại.',
         );
       }
 
@@ -661,6 +905,25 @@ export class TripService {
       );
     }
 
+    if (status === TRIP_STATUS.DANG_CHAY) {
+      const vehicle = await this.repository.findVehicleById(existing.ma_xe);
+      if (!vehicle) {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.VEHICLE_NOT_FOUND,
+          'Không tìm thấy xe được phân công cho chuyến',
+        );
+      }
+
+      if (vehicle.trang_thai === 'BAO_DUONG') {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.VEHICLE_NOT_AVAILABLE,
+          `Xe ${vehicle.bien_so_xe} đang bảo dưỡng, không thể bắt đầu chuyến.`,
+        );
+      }
+    }
+
     await this.repository.updateStatus(id, status);
     return this.getById(id);
   }
@@ -700,26 +963,46 @@ export class TripService {
   }
 
   public async getSeatMap(id: number): Promise<TripSeatMap> {
-    const trip = await this.getPublicById(id);
-    const [layout, bookedSeats, mirrorHeldSeats, redisHeldSeats] = await Promise.all([
+    return this.buildSeatMap(await this.getPublicById(id));
+  }
+
+  public async getSaleSeatMap(id: number, scopeValue?: TripServiceScope): Promise<TripSeatMap> {
+    const trip = await this.getById(id);
+    ensureSalesScope(trip, normalizeScope(scopeValue));
+    return this.buildSeatMap(trip);
+  }
+
+  private async buildSeatMap(trip: TripDetailRecord): Promise<TripSeatMap> {
+    const id = trip.ma_chuyen;
+    const heldSeatsPromise = this.seatHoldInspector
+      ? this.seatHoldInspector.getActiveSeatExpirations
+        ? this.seatHoldInspector.getActiveSeatExpirations(id)
+        : this.seatHoldInspector
+            .getActiveSeatCodes(id)
+            .then((seats) => new Map([...seats].map((seat) => [seat, null])))
+      : Promise.resolve(new Map<string, string | null>());
+    const [layout, bookedSeats, mirrorHeldSeats, inspectorHeldSeats] = await Promise.all([
       this.repository.findSeatLayout(trip.ma_loai_xe),
       this.repository.findBookedSeatCodes(id),
       this.repository.findHeldSeatCodes(id),
-      this.seatHoldInspector
-        ? this.seatHoldInspector.getActiveSeatCodes(id)
-        : Promise.resolve(new Set<string>()),
+      heldSeatsPromise,
     ]);
 
     const seats = layout.map((seat) => {
       let status: 'TRONG' | 'DANG_GIU' | 'DA_DAT' = 'TRONG';
+      let expiresAt: string | null = null;
 
       if (bookedSeats.has(seat.ky_hieu_ghe)) {
         status = 'DA_DAT';
-      } else if (mirrorHeldSeats.has(seat.ky_hieu_ghe) || redisHeldSeats.has(seat.ky_hieu_ghe)) {
+      } else if (
+        mirrorHeldSeats.has(seat.ky_hieu_ghe) ||
+        inspectorHeldSeats.has(seat.ky_hieu_ghe)
+      ) {
         status = 'DANG_GIU';
+        expiresAt = inspectorHeldSeats.get(seat.ky_hieu_ghe) ?? null;
       }
 
-      return { ...seat, trang_thai: status };
+      return { ...seat, trang_thai: status, expires_at: expiresAt };
     });
 
     return {
@@ -745,7 +1028,7 @@ export class TripService {
     },
     scope: TripServiceScope,
     excludeId: number | null,
-  ): Promise<void> {
+  ): Promise<TripVehicleInfo> {
     const route = await this.repository.lockRoute(assignment.ma_tuyen, connection);
     if (!route) {
       throw new AppError(
@@ -772,7 +1055,7 @@ export class TripService {
       );
     }
 
-    if (vehicle.trang_thai !== 'HOAT_DONG') {
+    if (vehicle.trang_thai !== 'HOAT_DONG' && vehicle.trang_thai !== 'DANG_CHAY') {
       throw new AppError(
         HTTP_STATUS.UNPROCESSABLE_ENTITY,
         ERROR_CODES.VEHICLE_NOT_AVAILABLE,
@@ -797,39 +1080,60 @@ export class TripService {
       );
     }
 
-    const vehicleConflict = await this.repository.findVehicleConflict(
+    const schedule = {
+      start: assignment.start,
+      end: assignment.end,
+      tinh_di: route.tinh_di,
+      tinh_den: route.tinh_den,
+    };
+
+    const vehicleCandidates = await this.repository.findVehicleConflict(
       assignment.ma_xe,
       assignment.start,
       assignment.end,
       excludeId,
       connection,
     );
+    const vehicleConflict = evaluateScheduleConflict(vehicleCandidates, schedule);
 
-    if (vehicleConflict !== null) {
+    if (vehicleConflict) {
       throw new AppError(
         HTTP_STATUS.CONFLICT,
         ERROR_CODES.TRIP_VEHICLE_CONFLICT,
-        'Xe đã được phân công cho chuyến khác trong khoảng thời gian này',
-        { ma_chuyen: vehicleConflict },
+        conflictMessage(`Xe ${vehicle.bien_so_xe}`, vehicleConflict, schedule),
+        {
+          ma_chuyen: vehicleConflict.candidate.ma_chuyen,
+          ...(vehicleConflict.earliestStart
+            ? { earliest_start: vehicleConflict.earliestStart }
+            : {}),
+          ...(vehicleConflict.latestStart ? { latest_start: vehicleConflict.latestStart } : {}),
+        },
       );
     }
 
-    const driverConflict = await this.repository.findDriverConflict(
+    const driverCandidates = await this.repository.findDriverConflict(
       assignment.ma_tai_xe,
       assignment.start,
       assignment.end,
       excludeId,
       connection,
     );
+    const driverConflict = evaluateScheduleConflict(driverCandidates, schedule);
 
-    if (driverConflict !== null) {
+    if (driverConflict) {
       throw new AppError(
         HTTP_STATUS.CONFLICT,
         ERROR_CODES.TRIP_DRIVER_CONFLICT,
-        'Tài xế đã được phân công cho chuyến khác trong khoảng thời gian này',
-        { ma_chuyen: driverConflict },
+        conflictMessage(`Tài xế ${driver.ho_va_ten}`, driverConflict, schedule),
+        {
+          ma_chuyen: driverConflict.candidate.ma_chuyen,
+          ...(driverConflict.earliestStart ? { earliest_start: driverConflict.earliestStart } : {}),
+          ...(driverConflict.latestStart ? { latest_start: driverConflict.latestStart } : {}),
+        },
       );
     }
+
+    return vehicle;
   }
 
   private parseOptionalId(value: unknown): number | null {

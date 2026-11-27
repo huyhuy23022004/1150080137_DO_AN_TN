@@ -29,6 +29,7 @@ function toActor(req: Parameters<RequestHandler>[0]): BookingActor {
     ho_va_ten: user.ho_va_ten,
     ten_vai_tro: user.ten_vai_tro,
     ma_chi_nhanh: user.ma_chi_nhanh,
+    tinh_thanh_chi_nhanh: user.tinh_thanh_chi_nhanh,
   };
 }
 

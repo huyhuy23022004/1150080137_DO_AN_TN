@@ -90,6 +90,7 @@ vi.mock('../hooks', () => ({
           cot: 1,
           loai_cho: 'VIP',
           trang_thai: 'TRONG',
+          expires_at: null,
         },
         {
           ma_ghe: 2,
@@ -99,6 +100,7 @@ vi.mock('../hooks', () => ({
           cot: 2,
           loai_cho: 'THUONG',
           trang_thai: 'DA_DAT',
+          expires_at: null,
         },
         {
           ma_ghe: 3,
@@ -108,6 +110,7 @@ vi.mock('../hooks', () => ({
           cot: 1,
           loai_cho: 'THUONG',
           trang_thai: 'TRONG',
+          expires_at: null,
         },
       ],
     },
@@ -116,6 +119,7 @@ vi.mock('../hooks', () => ({
     isFetching: false,
     error: null,
     refetch: vi.fn(),
+    refresh: vi.fn(),
   }),
   useCounterQuote: (_tripId: number | null, seatCodes: string[]) => {
     const prices: Record<string, { loai_cho: string; gia_ve: string }> = {
@@ -154,9 +158,9 @@ vi.mock('../hooks', () => ({
 }));
 
 vi.mock('@/lib/socket', () => ({
-  holdSeats: vi.fn().mockResolvedValue({}),
+  holdSeats: vi.fn().mockResolvedValue({ can_extend: true }),
   releaseSeats: vi.fn().mockResolvedValue(undefined),
-  extendSeats: vi.fn().mockResolvedValue({}),
+  extendSeats: vi.fn().mockResolvedValue({ can_extend: false }),
 }));
 
 describe('CounterPage', () => {

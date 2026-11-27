@@ -17,6 +17,7 @@ import {
 } from './trips.validator';
 
 const MANAGEMENT_ROLES = [ROLES.QUAN_TRI_VIEN, ROLES.DIEU_HANH, ROLES.QUAN_LY_CHI_NHANH];
+const COUNTER_ROLES = [ROLES.QUAN_TRI_VIEN, ROLES.QUAN_LY_CHI_NHANH, ROLES.NHAN_VIEN_PHONG_VE];
 
 export function createTripRouter(service: TripService, authenticate: RequestHandler): Router {
   const router = Router();
@@ -60,18 +61,66 @@ export function createAdminTripRouter(service: TripService, authenticate: Reques
   const router = Router();
   const controller = createTripController(service);
 
-  router.use(authenticate, attachBranchScope, requireRoles(...MANAGEMENT_ROLES));
+  router.use(authenticate, attachBranchScope);
 
-  router.get('/', ...validate(listTripsValidators), controller.list);
-  router.get('/:id', ...validate(tripIdValidators), controller.getManagedById);
+  router.get(
+    '/for-sale',
+    requireRoles(...COUNTER_ROLES),
+    ...validate(searchTripsValidators),
+    controller.listForSale,
+  );
+  router.get(
+    '/for-sale/:id',
+    requireRoles(...COUNTER_ROLES),
+    ...validate(tripIdValidators),
+    controller.getSaleById,
+  );
+  router.get(
+    '/for-sale/:id/seat-map',
+    requireRoles(...COUNTER_ROLES),
+    ...validate(tripIdValidators),
+    controller.getSaleSeatMap,
+  );
+  router.get(
+    '/',
+    requireRoles(...MANAGEMENT_ROLES),
+    ...validate(listTripsValidators),
+    controller.list,
+  );
+  router.get(
+    '/:id',
+    requireRoles(...MANAGEMENT_ROLES),
+    ...validate(tripIdValidators),
+    controller.getManagedById,
+  );
 
-  router.post('/', ...validate(createTripValidators), controller.create);
+  router.post(
+    '/',
+    requireRoles(...MANAGEMENT_ROLES),
+    ...validate(createTripValidators),
+    controller.create,
+  );
 
-  router.put('/:id', ...validate(updateTripValidators), controller.update);
+  router.put(
+    '/:id',
+    requireRoles(...MANAGEMENT_ROLES),
+    ...validate(updateTripValidators),
+    controller.update,
+  );
 
-  router.patch('/:id/status', ...validate(updateTripStatusValidators), controller.changeStatus);
+  router.patch(
+    '/:id/status',
+    requireRoles(...MANAGEMENT_ROLES),
+    ...validate(updateTripStatusValidators),
+    controller.changeStatus,
+  );
 
-  router.delete('/:id', ...validate(tripIdValidators), controller.delete);
+  router.delete(
+    '/:id',
+    requireRoles(...MANAGEMENT_ROLES),
+    ...validate(tripIdValidators),
+    controller.delete,
+  );
 
   return router;
 }

@@ -1,5 +1,6 @@
 import type Redis from 'ioredis';
 import {
+  holdExtensionKey,
   holdMetaKey,
   holdSessionKey,
   tripSeatLockPattern,
@@ -58,6 +59,18 @@ for i = 1, #KEYS do
   redis.call('PEXPIRE', KEYS[i], ARGV[2])
 end
 return 1
+`;
+
+const TRY_INCREMENT_EXTENSION_SCRIPT = `
+-- KEYS[1]: extension counter; ARGV[1]: max extensions; ARGV[2]: ttl_seconds
+local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+local maxExtensions = tonumber(ARGV[1])
+if current >= maxExtensions then
+  return {0, current}
+end
+current = redis.call('INCR', KEYS[1])
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
+return {1, current}
 `;
 
 function parseAcquireResult(raw: unknown, keys: string[]): SeatAcquireResult {
@@ -193,5 +206,42 @@ export class RedisSeatLockStore implements SeatLockStorePort {
 
   public async saveMeta(ownerRef: string, meta: string, ttlSeconds: number): Promise<void> {
     await this.client.set(holdMetaKey(ownerRef), meta, 'EX', ttlSeconds);
+  }
+
+  public async resetExtension(ownerRef: string, tripId: number, ttlSeconds: number): Promise<void> {
+    await this.client.set(holdExtensionKey(ownerRef, tripId), '0', 'EX', ttlSeconds);
+  }
+
+  public async getExtensionCount(ownerRef: string, tripId: number): Promise<number> {
+    const count = Number(await this.client.get(holdExtensionKey(ownerRef, tripId)));
+    return Number.isFinite(count) && count > 0 ? count : 0;
+  }
+
+  public async tryIncrementExtension(
+    ownerRef: string,
+    tripId: number,
+    maxExtensions: number,
+    ttlSeconds: number,
+  ): Promise<{ allowed: boolean; count: number }> {
+    const raw = await this.client.eval(
+      TRY_INCREMENT_EXTENSION_SCRIPT,
+      1,
+      holdExtensionKey(ownerRef, tripId),
+      maxExtensions,
+      ttlSeconds,
+    );
+
+    if (!Array.isArray(raw) || raw.length < 2) {
+      throw new Error('Unexpected Redis extension counter response');
+    }
+
+    return {
+      allowed: Number(raw[0]) === 1,
+      count: Number(raw[1]),
+    };
+  }
+
+  public async clearExtension(ownerRef: string, tripId: number): Promise<void> {
+    await this.client.del(holdExtensionKey(ownerRef, tripId));
   }
 }

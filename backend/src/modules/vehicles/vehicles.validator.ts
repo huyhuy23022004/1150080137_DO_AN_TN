@@ -1,7 +1,8 @@
 import { body, param, query, type ValidationChain } from 'express-validator';
-import { VEHICLE_STATUSES } from './vehicles.types';
+import { VEHICLE_STATUSES, VEHICLE_TECHNICAL_STATUSES } from './vehicles.types';
 
 const statusValues = [...VEHICLE_STATUSES];
+const technicalStatusValues = [...VEHICLE_TECHNICAL_STATUSES];
 
 const vehicleBodyValidators: ValidationChain[] = [
   body('ma_loai_xe').isInt({ min: 1 }).withMessage('Loại xe không hợp lệ').toInt(),
@@ -18,8 +19,8 @@ const vehicleBodyValidators: ValidationChain[] = [
     .withMessage('Hãng sản xuất không được vượt quá 50 ký tự'),
   body('trang_thai')
     .optional()
-    .isIn(statusValues)
-    .withMessage(`Trạng thái xe phải là: ${statusValues.join(', ')}`),
+    .isIn(technicalStatusValues)
+    .withMessage(`Trạng thái xe phải là: ${technicalStatusValues.join(', ')}`),
 ];
 
 export const listVehiclesValidators: ValidationChain[] = [

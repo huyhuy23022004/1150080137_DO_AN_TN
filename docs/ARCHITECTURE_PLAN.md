@@ -2,7 +2,7 @@
 
 > Tài liệu đối chiếu xuyên suốt đồ án. Mọi thay đổi kiến trúc phải được cập nhật tại đây trước khi triển khai.
 >
-> - Nguồn CSDL: `backend/database/migrations/001_init.sql` + `002_optional_constraints.sql` + `003_refunds_workforce_payroll.sql` + `004_trip_cancellation_reason.sql` + `005_payroll_config.sql` (MySQL 8.0, 16 bảng, tên bảng/cột tiếng Việt không dấu).
+> - Nguồn CSDL: `backend/database/migrations/001_init.sql` + `002_optional_constraints.sql` + `003_refunds_workforce_payroll.sql` + `004_trip_cancellation_reason.sql` + `005_payroll_config.sql` + `006_password_reset_otp.sql` (MySQL 8.0, 18 bảng, tên bảng/cột tiếng Việt không dấu).
 > - Tech stack: TypeScript, Node.js 20+ LTS, Express, mysql2/promise, Redis/ioredis, Socket.IO, JWT, bcrypt, express-validator, VNPAY Sandbox, qrcode, exceljs.
 > - Kiến trúc: Controller – Service – Repository.
 
@@ -13,7 +13,7 @@
 | #   | Vấn đề            | Quyết định                                                                                               |
 | --- | ----------------- | -------------------------------------------------------------------------------------------------------- |
 | 1   | Truy cập DB       | `mysql2/promise` + SQL thuần, TypeScript strict, không ORM                                               |
-| 2   | Migration bổ sung | Chuỗi `001` → `005`, gồm `trang_thai_ve`, hoàn tiền, hủy chuyến, ca làm việc, bảng lương, cấu hình lương |
+| 2   | Migration bổ sung | Chuỗi `001` → `006`, gồm `trang_thai_ve`, hoàn tiền, hủy chuyến, ca làm việc, bảng lương, cấu hình lương |
 | 3   | Thời điểm tạo vé  | Tạo `don_dat_ve` + `chi_tiet_ve` **trước** khi gọi VNPAY                                                 |
 | 4   | Quy ước API       | `snake_case` tiếng Việt không dấu xuyên suốt request/response                                            |
 | 5   | Giá ghế VIP       | Ghế `THUONG` dùng `gia_ve_co_ban`; ghế `VIP` phụ thu 20%, làm tròn đến 1.000đ                            |
@@ -64,7 +64,7 @@ Nguyên tắc rút ra:
 | `TIMESTAMP` theo timezone session            | Lệch giờ với VNPAY                | Session MySQL UTC, app lưu UTC, format VNPAY GMT+7                           |
 | BIGINT / DECIMAL                             | Mất chính xác nếu dùng Number     | `bigNumberStrings`, `decimalNumbers:false`, `dateStrings:true`               |
 
-### 1.3. Migration 002–005
+### 1.3. Migration 002–006
 
 **002_optional_constraints.sql**
 
@@ -89,6 +89,10 @@ Nguyên tắc rút ra:
 
 - Thêm bảng `cau_hinh_luong`: cấu hình mặc định/vai trò/nhân sự, `ngay_hieu_luc`, lương cơ bản, đơn giá giờ/chuyến, tỷ lệ hoa hồng, giảm trừ TNCN, người tạo.
 - Bổ sung cột snapshot/điều chỉnh vào `bang_luong`: `ma_cau_hinh`, `don_gia_gio`, `muc_phu_cap_chuyen`, `ty_le_hoa_hong`, `giam_tru_tncn`, `phu_cap_them`, `khau_tru`, `ghi_chu_dieu_chinh`, `nguoi_dieu_chinh`, `thoi_gian_dieu_chinh`.
+
+**006_password_reset_otp.sql**
+
+- Thêm bảng `yeu_cau_dat_lai_mat_khau` lưu email, hash OTP, số lần thử, thời hạn và trạng thái sử dụng phục vụ quên/đặt lại mật khẩu.
 
 ---
 
@@ -415,13 +419,15 @@ Idempotency nhờ row lock + trạng thái + unique index VNPAY.
 
 ---
 
-## 6. Lộ trình Phase
+## 6. Lộ trình Phase (đã hoàn thành)
+
+> **Trạng thái hiện tại:** Phase 1–6 đã hoàn thành. Hệ thống đang ở giai đoạn hoàn thiện kiểm thử, dữ liệu demo và tài liệu bàn giao; các mục bên dưới được giữ làm lịch sử kiến trúc.
 
 ### Phase 1 — Base Setup & Auth
 
 - Tooling TypeScript strict, ESLint/Prettier, Vitest, Docker Compose MySQL + Redis.
 - Env validation, pool MySQL, Redis, logger, error envelope, health checks.
-- Migration runner, `001_init.sql` → `005_payroll_config.sql`, seed base data + admin.
+- Migration runner, `001_init.sql` → `006_password_reset_otp.sql`, seed base data + admin.
 - Auth: register, login, refresh rotation HttpOnly cookie, logout, logout-all, me, change password.
 - RBAC, branch scope, rate limit, request-id, security middleware.
 - Test unit + integration auth.
@@ -435,7 +441,7 @@ Idempotency nhờ row lock + trạng thái + unique index VNPAY.
 - Public search chuyến, chi tiết, sơ đồ ghế (DB).
 - Seed tài xế/nhân viên/chuyến demo.
 
-**DoD:** quản trị đủ dữ liệu; tìm chuyến đúng; phân quyền chi nhánh đúng.
+**DoD:** quản trị đủ dữ liệu; tìm chuyến đúng; phân quyền đa chi nhánh theo tỉnh xuất phát đúng.
 
 ### Phase 3 — Real-time Seat Locking & Đặt vé
 
@@ -470,7 +476,7 @@ Idempotency nhờ row lock + trạng thái + unique index VNPAY.
 
 - Hủy vé/hoàn tiền một phần hoặc toàn bộ; giải phóng ghế, lưu vết người/thời gian/lý do.
 - Job hủy chuyến quá hạn 30 phút + hủy thủ công; xử lý đơn/vé liên quan.
-- Thống kê doanh thu theo ngày/tháng/năm, theo tuyến/chi nhánh; báo cáo tài chính.
+- Thống kê doanh thu theo ngày/tháng/năm, theo tuyến/chi nhánh; báo cáo tài chính và Dashboard lãi/lỗ.
 - Xuất Excel báo cáo doanh thu/tài chính và danh sách chuyến.
 
 **DoD:** hoàn tiền đúng số tiền/ghế; chuyến quá hạn tự hủy; báo cáo khớp dữ liệu; file Excel mở được.
@@ -508,5 +514,5 @@ Idempotency nhờ row lock + trạng thái + unique index VNPAY.
 
 - Thương hiệu hiển thị: **Mikey Bus**; mã đơn `MIKEY...`; tên file Excel `Mikey...`; mobile scheme `mikeybus`, bundle/package `com.mikey.bus`.
 - Tài khoản demo dùng mật khẩu `Admin@123456`; quản trị `0900000000`, `0901000008`; quản lý chi nhánh `0901000003`; nhân viên phòng vé `0901000004`, `0901000005`; điều hành `0901000006`; tài xế `0901000001`, `0901000002`; khách hàng `0901000007`.
-- Gate gần nhất: backend **190 test / 31 file**, frontend-admin **42 test / 12 file**, mobile **59 test / 13 file**; typecheck, lint, format check và build đều pass.
+- Gate gần nhất: backend **255 test / 37 file**, frontend-admin **63 test / 22 file**, mobile **81 test / 21 suite**; typecheck, lint, format check và build đều pass.
 - VNPAY sandbox cấu hình qua `backend/.env`; `VNP_RETURN_URL` và IPN dùng địa chỉ LAN `192.168.1.28:3000`, IPN LAN không được VNPAY bên ngoài gọi tới.

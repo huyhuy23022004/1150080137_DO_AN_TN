@@ -12,6 +12,7 @@ import type {
   TripRecord,
   TripRepositoryPort,
   TripRouteInfo,
+  TripScheduleCandidate,
   TripStatus,
   TripVehicleInfo,
   UpdateTripInput,
@@ -93,8 +94,12 @@ interface SeatCodeRow extends RowDataPacket {
   ky_hieu_ghe: string;
 }
 
-interface TripIdRow extends RowDataPacket {
+interface ScheduleCandidateRow extends RowDataPacket {
   ma_chuyen: number;
+  tinh_di: string;
+  tinh_den: string;
+  thoi_gian_xuat_ben: string;
+  thoi_gian_den_du_kien: string;
 }
 
 interface CancelTicketRow extends RowDataPacket {
@@ -216,6 +221,16 @@ function mapDriver(row: DriverRow): TripDriverInfo {
     ten_vai_tro: String(row.ten_vai_tro),
     trang_thai_tai_khoan: String(row.trang_thai_tai_khoan),
     ma_chi_nhanh: row.ma_chi_nhanh === null ? null : Number(row.ma_chi_nhanh),
+  };
+}
+
+function mapScheduleCandidate(row: ScheduleCandidateRow): TripScheduleCandidate {
+  return {
+    ma_chuyen: Number(row.ma_chuyen),
+    tinh_di: String(row.tinh_di),
+    tinh_den: String(row.tinh_den),
+    thoi_gian_xuat_ben: toIsoUtc(row.thoi_gian_xuat_ben) ?? String(row.thoi_gian_xuat_ben),
+    thoi_gian_den_du_kien: toIsoUtc(row.thoi_gian_den_du_kien) ?? String(row.thoi_gian_den_du_kien),
   };
 }
 
@@ -418,8 +433,8 @@ export class TripRepository implements TripRepositoryPort {
     endUtc: string,
     excludeId: number | null,
     executor: DbExecutor,
-  ): Promise<number | null> {
-    return this.findConflict('ma_xe', vehicleId, startUtc, endUtc, excludeId, executor);
+  ): Promise<TripScheduleCandidate[]> {
+    return this.findConflicts('ma_xe', vehicleId, startUtc, endUtc, excludeId, executor);
   }
 
   public async findDriverConflict(
@@ -428,8 +443,8 @@ export class TripRepository implements TripRepositoryPort {
     endUtc: string,
     excludeId: number | null,
     executor: DbExecutor,
-  ): Promise<number | null> {
-    return this.findConflict('ma_tai_xe', driverId, startUtc, endUtc, excludeId, executor);
+  ): Promise<TripScheduleCandidate[]> {
+    return this.findConflicts('ma_tai_xe', driverId, startUtc, endUtc, excludeId, executor);
   }
 
   public async create(input: CreateTripInput, executor: DbExecutor): Promise<number> {
@@ -694,29 +709,62 @@ export class TripRepository implements TripRepositoryPort {
     return row ? mapDriver(row) : null;
   }
 
-  private async findConflict(
+  private async findConflicts(
     column: 'ma_xe' | 'ma_tai_xe',
     id: number | string,
     startUtc: string,
     endUtc: string,
     excludeId: number | null,
     executor: DbExecutor,
-  ): Promise<number | null> {
-    const [rows] = await executor.execute<TripIdRow[]>(
-      `SELECT \`ma_chuyen\`
-       FROM \`chuyen_xe\`
-       WHERE \`${column}\` = ?
-         AND \`trang_thai\` <> 'HUY'
-         AND \`thoi_gian_xuat_ben\` < ?
-         AND \`thoi_gian_den_du_kien\` > ?
-         AND (? IS NULL OR \`ma_chuyen\` <> ?)
-       ORDER BY \`ma_chuyen\` ASC
+  ): Promise<TripScheduleCandidate[]> {
+    const baseSelect = `
+      SELECT c.\`ma_chuyen\`, c.\`thoi_gian_xuat_ben\`, c.\`thoi_gian_den_du_kien\`,
+             t.\`tinh_di\`, t.\`tinh_den\`
+      FROM \`chuyen_xe\` c
+      INNER JOIN \`tuyen_duong\` t ON t.\`ma_tuyen\` = c.\`ma_tuyen\`
+      WHERE c.\`${column}\` = ?
+        AND c.\`trang_thai\` <> 'HUY'
+        AND (? IS NULL OR c.\`ma_chuyen\` <> ?)
+    `;
+    const baseParams: Array<string | number | null> = [id, excludeId, excludeId];
+
+    const [overlapRows] = await executor.execute<ScheduleCandidateRow[]>(
+      `${baseSelect}
+       AND c.\`thoi_gian_xuat_ben\` < ?
+       AND c.\`thoi_gian_den_du_kien\` > ?
+       ORDER BY c.\`thoi_gian_xuat_ben\` ASC
        LIMIT 1
        FOR UPDATE`,
-      [id, endUtc, startUtc, excludeId, excludeId],
+      [...baseParams, endUtc, startUtc],
     );
 
-    const row = rows[0];
-    return row ? Number(row.ma_chuyen) : null;
+    const [previousRows] = await executor.execute<ScheduleCandidateRow[]>(
+      `${baseSelect}
+       AND c.\`thoi_gian_xuat_ben\` < ?
+       ORDER BY c.\`thoi_gian_xuat_ben\` DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [...baseParams, startUtc],
+    );
+
+    const [nextRows] = await executor.execute<ScheduleCandidateRow[]>(
+      `${baseSelect}
+       AND c.\`thoi_gian_xuat_ben\` >= ?
+       ORDER BY c.\`thoi_gian_xuat_ben\` ASC
+       LIMIT 1
+       FOR UPDATE`,
+      [...baseParams, endUtc],
+    );
+
+    const candidates = new Map<number, TripScheduleCandidate>();
+    for (const row of [...overlapRows, ...previousRows, ...nextRows]) {
+      const candidate = mapScheduleCandidate(row);
+      candidates.set(candidate.ma_chuyen, candidate);
+    }
+
+    return [...candidates.values()].sort(
+      (left, right) =>
+        new Date(left.thoi_gian_xuat_ben).getTime() - new Date(right.thoi_gian_xuat_ben).getTime(),
+    );
   }
 }

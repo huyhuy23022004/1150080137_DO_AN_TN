@@ -14,6 +14,8 @@ interface UserRow extends RowDataPacket {
   ma_nguoi_dung: string;
   ma_vai_tro: number;
   ma_chi_nhanh: number | null;
+  ten_chi_nhanh: string | null;
+  tinh_thanh_chi_nhanh: string | null;
   ho_va_ten: string;
   so_dien_thoai: string;
   email: string | null;
@@ -33,6 +35,8 @@ const USER_SELECT = `
     u.\`ma_nguoi_dung\`,
     u.\`ma_vai_tro\`,
     u.\`ma_chi_nhanh\`,
+    b.\`ten_chi_nhanh\`,
+    b.\`tinh_thanh\` AS \`tinh_thanh_chi_nhanh\`,
     u.\`ho_va_ten\`,
     u.\`so_dien_thoai\`,
     u.\`email\`,
@@ -42,6 +46,7 @@ const USER_SELECT = `
     v.\`ten_vai_tro\`
   FROM \`nguoi_dung\` u
   INNER JOIN \`vai_tro\` v ON v.\`ma_vai_tro\` = u.\`ma_vai_tro\`
+  LEFT JOIN \`chi_nhanh\` b ON b.\`ma_chi_nhanh\` = u.\`ma_chi_nhanh\`
 `;
 
 function mapUserRow(row: UserRow): AuthUserRecord {
@@ -53,6 +58,9 @@ function mapUserRow(row: UserRow): AuthUserRecord {
     ma_nguoi_dung: String(row.ma_nguoi_dung),
     ma_vai_tro: Number(row.ma_vai_tro),
     ma_chi_nhanh: row.ma_chi_nhanh === null ? null : Number(row.ma_chi_nhanh),
+    ten_chi_nhanh: row.ten_chi_nhanh === null ? null : String(row.ten_chi_nhanh),
+    tinh_thanh_chi_nhanh:
+      row.tinh_thanh_chi_nhanh === null ? null : String(row.tinh_thanh_chi_nhanh),
     ho_va_ten: String(row.ho_va_ten),
     so_dien_thoai: String(row.so_dien_thoai),
     email: row.email === null ? null : String(row.email),

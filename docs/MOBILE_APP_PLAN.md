@@ -420,7 +420,7 @@ Quy tắc:
 - Đăng nhập thành công tự động chuyển sang đúng nhánh; không cần điều hướng thủ công.
 - Đăng xuất/hết phiên hoặc đổi mật khẩu thành công đưa về nhánh khách.
 - Guest dùng chung `SearchScreen` và `TripDetailScreen`; chỉ màn hình chọn ghế yêu cầu đăng nhập.
-- Tab Vé của tôi và các màn hình tài xế đã hoàn thiện ở Phase 3–4.
+- Tab Vé của tôi và các màn hình tài xế đã hoàn thiện.
 - Bottom tabs dùng safe-area inset; `AccountQuickActions` (hồ sơ/đăng xuất) hiển thị trên `DriverHome`, `DriverTripDetail`, `Search` và các màn hình chính.
 
 ---
@@ -470,7 +470,7 @@ Quy tắc:
 8. Rời màn hình: release toàn bộ ghế của mình, `trip:leave`, ngắt timer.
 9. Hiển thị tổng tiền tạm tính theo giá vé; báo giá chính xác bằng `/bookings/quote` trước khi đặt.
 
-### 9.5. Đặt vé và VNPAY Sandbox (Phase 3)
+### 9.5. Đặt vé và VNPAY Sandbox
 
 1. `BookingCheckout` tải chi tiết chuyến và `POST /bookings/quote` để lấy giá/ghế từ backend.
 2. Chọn điểm đón (`DON`) và điểm trả (`TRA`) có thứ tự sau điểm đón; mặc định điểm đầu và điểm cuối phù hợp.
@@ -482,7 +482,7 @@ Quy tắc:
 8. `BookingDetail` cho thanh toán lại hoặc hủy đơn chờ; `MyTickets` cũng cho thanh toán/hủy và mở QR khi đã thanh toán.
 9. WebView có fallback mở trình duyệt hệ thống và nút kiểm tra lại khi quay về ứng dụng.
 
-### 9.6. Vé của tôi (Phase 3)
+### 9.6. Vé của tôi
 
 1. `GET /tickets/my` với `limit=100`, gộp vé theo `ma_don_ve`.
 2. Lọc theo trạng thái đơn: tất cả, chờ thanh toán, đã thanh toán, đã hủy.
@@ -490,13 +490,13 @@ Quy tắc:
 4. Đơn chờ thanh toán có nút thanh toán VNPAY và hủy đơn; đơn đã thanh toán mở được vé.
 5. `TicketDetail` gọi `/tickets/:id` và `/tickets/:id/qr`, hiển thị ảnh QR từ `qr_data_url`, trạng thái soát vé, tài xế và biển số.
 6. `TicketDetail` cho hủy vé/hoàn tiền qua `/bookings/:id/refund`; hiển thị số tiền hoàn, lý do và trạng thái vé `DA_HUY`/`DA_HOAN_TIEN`.
-7. Chưa hỗ trợ lưu ảnh QR vào thư viện; mã QR và token dạng text vẫn xem được trong ứng dụng.
+7. Chưa hỗ trợ lưu ảnh QR vào thư viện; màn vé hiển thị QR, mã vé và ghế dạng rút gọn, không hiển thị token thô.
 
 ---
 
 ## 10. Luồng Tài xế (`TAI_XE`)
 
-### 10.1. Danh sách chuyến được phân công (Phase 4)
+### 10.1. Danh sách chuyến được phân công
 
 - `GET /driver/trips` trả chuyến của chính tài xế; hỗ trợ lọc `trang_thai`, `tu_ngay`, `den_ngay`.
 - `DriverHome` tải tối đa 100 chuyến, hiển thị thống kê tổng/đang chạy/sắp chạy và lọc cục bộ theo trạng thái.
@@ -598,7 +598,7 @@ Không lưu token, mật khẩu, QR token hoặc thông tin thanh toán.
 
 **DoD:** tìm chuyến, xem chi tiết, giữ ghế đồng bộ giữa hai thiết bị; mất kết nối có cảnh báo/refetch; test pass.
 
-**Trạng thái:** đã triển khai tìm kiếm + tải thêm, chi tiết chuyến, sơ đồ ghế hai tầng, giữ/nhả/gia hạn ghế, countdown và refetch khi reconnect. Toàn bộ mobile hiện có 59 test / 13 suite pass, typecheck/lint sạch, Expo Doctor 20/20.
+**Trạng thái:** đã triển khai tìm kiếm + tải thêm, chi tiết chuyến, sơ đồ ghế hai tầng, giữ/nhả/gia hạn ghế, countdown và refetch khi reconnect. Toàn bộ mobile hiện có 81 test / 21 suite pass, typecheck/lint sạch, Expo Doctor 20/20.
 
 ### Phase 3 — Đặt vé, VNPAY và Vé của tôi (đã hoàn thành)
 
@@ -630,7 +630,7 @@ Không lưu token, mật khẩu, QR token hoặc thông tin thanh toán.
 - EAS build, app icon/splash, cấu hình deep link.
 - Kiểm thử trên Android/iOS thật; tài liệu vận hành.
 
-**Trạng thái:** đã bổ sung lifecycle dùng chung: khi app trở lại foreground, các Socket.IO đang mở được reconnect và màn hình đang focus tự refetch dữ liệu (`Search`, `TripDetail`, `SeatSelection`, `BookingCheckout`, `BookingDetail`, `MyTickets`, `TicketDetail`, `DriverHome`, `DriverTripDetail`). Đã thêm `eas.json` với profile `development`/`preview`/`production`, cấu hình `versionCode`/`buildNumber`, giữ scheme `mikeybus`, bundle/package `com.mikey.bus`; README có hướng dẫn build và vận hành. Typecheck/lint/format/test mobile pass **59 test / 13 suite**, Expo Doctor 20/20 và export Android thành công. Build EAS thực tế và kiểm thử thiết bị thật vẫn cần tài khoản Expo/Apple/Google và backend public tương ứng.
+**Trạng thái:** đã bổ sung lifecycle dùng chung: khi app trở lại foreground, các Socket.IO đang mở được reconnect và màn hình đang focus tự refetch dữ liệu (`Search`, `TripDetail`, `SeatSelection`, `BookingCheckout`, `BookingDetail`, `MyTickets`, `TicketDetail`, `DriverHome`, `DriverTripDetail`). Đã thêm `eas.json` với profile `development`/`preview`/`production`, cấu hình `versionCode`/`buildNumber`, giữ scheme `mikeybus`, bundle/package `com.mikey.bus`; README có hướng dẫn build và vận hành. Typecheck/lint/format/test mobile pass **81 test / 21 suite**, Expo Doctor 20/20 và export Android thành công. Build EAS thực tế và kiểm thử thiết bị thật vẫn cần tài khoản Expo/Apple/Google và backend public tương ứng.
 
 ### Phase 6 — Hoàn tiền, check-in nhanh và safe area (đã hoàn thành)
 
@@ -660,13 +660,13 @@ Phạm vi test:
 - Format: tiền VND, ngày giờ GMT+7, thời lượng.
 - Seat layout: nhóm tầng 1/2, sắp theo hàng/cột, đánh dấu ghế đã chọn.
 - Component: LoginScreen render và submit; SeatMap nhận trạng thái và gọi callback.
-- Contract API Phase 3–4: unwrap quote/booking/payment/QR/passengers, gửi đúng `Idempotency-Key` và payload check-in.
+- Contract API đặt vé/thanh toán/QR/check-in: unwrap quote/booking/payment/QR/passengers, gửi đúng `Idempotency-Key` và payload check-in.
 - Hoàn tiền: payload `danh_sach_ma_ve`/`so_tien_hoan`/`ly_do`, cập nhật trạng thái vé và tổng tiền.
 - Check-in một chạm với `ma_ve` hoặc `ma_qr`; xử lý `already_checked_in`.
 - Nhóm vé theo đơn, cộng tổng tiền và sắp xếp theo giờ khởi hành.
 - Lifecycle: chỉ phát resume khi chuyển từ background/inactive sang active, dùng chung một AppState subscription và không chặn các listener khác khi một listener lỗi.
 - Socket tracker: reconnect socket đang mở, ép handshake mới nếu socket báo vẫn connected, bỏ qua socket đã untrack.
-- Hiện có **59 test / 13 suite** phía mobile; backend **190 test / 31 file**; frontend-admin **42 test / 12 file**.
+- Hiện có **81 test / 21 suite** phía mobile; backend **255 test / 37 file**; frontend-admin **63 test / 22 file**.
 
 Không dùng snapshot rộng; ưu tiên hành vi và reducer thuần.
 

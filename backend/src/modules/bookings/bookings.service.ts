@@ -14,8 +14,9 @@ import {
   type RoleName,
 } from '../../common/constants';
 import { HTTP_STATUS } from '../../common/http-status';
+import { isSameProvince, isGlobalScopeRole } from '../../common/branch-scope';
 import { withTransaction } from '../../db/transaction';
-import { toDatabaseDateTime, vietnamDayRange } from '../../utils/datetime';
+import { vietnamDayRange } from '../../utils/datetime';
 import { createTicketQrToken } from '../../utils/qr-token';
 import { calculateSeatPrice } from '../../utils/ticket-pricing';
 import { buildPaginationMeta, resolvePagination } from '../../utils/pagination';
@@ -242,6 +243,7 @@ export class BookingService {
         }
 
         this.ensureBookable(trip);
+        this.ensureTripAccess(trip, actor);
 
         const [seatRows, booked, pickup, dropoff] = await Promise.all([
           this.dependencies.repository.findSeatsByCodes(tripId, seats, connection),
@@ -353,7 +355,17 @@ export class BookingService {
 
   public async list(query: BookingListQuery, actor: BookingActor): Promise<BookingListResult> {
     const { filters, pagination } = this.resolveListFilters(query, actor);
-    const result = await this.dependencies.repository.list(filters);
+    let result = await this.dependencies.repository.list(filters);
+    const overdueIds = result.items
+      .filter((item) => this.isOverdue(item))
+      .map((item) => item.ma_don_ve);
+
+    if (overdueIds.length > 0) {
+      for (const orderId of overdueIds) {
+        await this.expireOrderIfOverdue(orderId);
+      }
+      result = await this.dependencies.repository.list(filters);
+    }
 
     return {
       items: result.items.map((item): BookingListItem => ({
@@ -365,12 +377,17 @@ export class BookingService {
   }
 
   public async getById(id: string, actor: BookingActor): Promise<BookingResult> {
-    const order = await this.dependencies.repository.findOrderById(id);
+    let order = await this.dependencies.repository.findOrderById(id);
     if (!order) {
       throw notFoundError();
     }
 
     this.ensureOrderAccess(order, actor);
+
+    if (this.isOverdue(order) && (await this.expireOrderIfOverdue(order.ma_don_ve))) {
+      order = (await this.dependencies.repository.findOrderById(id)) ?? order;
+    }
+
     return this.withExpiry(order);
   }
 
@@ -383,12 +400,17 @@ export class BookingService {
       throw validationError('Mã đơn đặt vé không hợp lệ');
     }
 
-    const order = await this.dependencies.repository.findOrderByIdentifier(code);
+    let order = await this.dependencies.repository.findOrderByIdentifier(code);
     if (!order) {
       throw notFoundError();
     }
 
     this.ensureOrderAccess(order, actor);
+
+    if (this.isOverdue(order) && (await this.expireOrderIfOverdue(order.ma_don_ve))) {
+      order = (await this.dependencies.repository.findOrderById(order.ma_don_ve)) ?? order;
+    }
+
     return this.withExpiry(order);
   }
 
@@ -623,10 +645,10 @@ export class BookingService {
   }
 
   public async expirePendingOrders(limit = 50): Promise<ExpiredBookingOrder[]> {
-    const cutoff = toDatabaseDateTime(
-      new Date(this.now().getTime() - this.paymentTimeoutMinutes * 60_000),
+    const candidates = await this.dependencies.repository.findExpiredOrders(
+      this.paymentTimeoutMinutes,
+      limit,
     );
-    const candidates = await this.dependencies.repository.findExpiredOrders(cutoff, limit);
     const expired: ExpiredBookingOrder[] = [];
 
     for (const candidate of candidates) {
@@ -783,6 +805,20 @@ export class BookingService {
     }
   }
 
+  private ensureTripAccess(trip: BookingTripInfo, actor: BookingActor): void {
+    if (!isStaffRole(actor.ten_vai_tro) || isGlobalScopeRole(actor.ten_vai_tro)) {
+      return;
+    }
+
+    if (!actor.tinh_thanh_chi_nhanh || !isSameProvince(trip.tinh_di, actor.tinh_thanh_chi_nhanh)) {
+      throw new AppError(
+        HTTP_STATUS.FORBIDDEN,
+        ERROR_CODES.FORBIDDEN,
+        'Bạn không có quyền bán vé cho chuyến xe thuộc chi nhánh khác',
+      );
+    }
+  }
+
   private ensureSeatsExist(seats: BookingSeatInfo[], requested: string[]): void {
     const found = new Set(seats.map((seat) => seat.ky_hieu_ghe));
     const missing = requested.filter((seat) => !found.has(seat));
@@ -831,10 +867,11 @@ export class BookingService {
     }
 
     let branchId = this.parseOptionalPositiveInt(query.ma_chi_nhanh, 'Mã chi nhánh không hợp lệ');
+    let branchProvince: string | null = null;
     let includeUnassignedBranch = false;
 
     if (!VISIT_ALL_ROLES.includes(actor.ten_vai_tro)) {
-      if (actor.ma_chi_nhanh === null) {
+      if (actor.ma_chi_nhanh === null || !actor.tinh_thanh_chi_nhanh) {
         throw new AppError(
           HTTP_STATUS.FORBIDDEN,
           ERROR_CODES.FORBIDDEN,
@@ -852,6 +889,7 @@ export class BookingService {
 
       branchId = actor.ma_chi_nhanh;
       includeUnassignedBranch = true;
+      branchProvince = actor.tinh_thanh_chi_nhanh;
     }
 
     const q = this.parseOptionalText(query.q, 'Từ khóa', 100);
@@ -868,8 +906,18 @@ export class BookingService {
 
     const statusText = this.parseOptionalText(query.trang_thai_don, 'Trạng thái đơn', 30);
     const status = statusText ? statusText.toUpperCase() : null;
+    let refundFilter: 'FULL' | 'PARTIAL' | 'NONE' | null = null;
+    let pseudoStatus = false;
 
-    if (status && !BOOKING_STATUSES.includes(status)) {
+    if (status === 'DA_HOAN_TIEN') {
+      refundFilter = 'FULL';
+      pseudoStatus = true;
+    } else if (status === 'HOAN_MOT_PHAN') {
+      refundFilter = 'PARTIAL';
+      pseudoStatus = true;
+    } else if (status === DON_DAT_VE_STATUS.DA_HUY) {
+      refundFilter = 'NONE';
+    } else if (status && !BOOKING_STATUSES.includes(status)) {
       throw validationError('Trạng thái đơn đặt vé không hợp lệ');
     }
 
@@ -900,8 +948,10 @@ export class BookingService {
         so_dien_thoai_khach: customerPhone,
         ma_chuyen: maChuyen,
         ma_chi_nhanh: branchId,
+        branch_province: branchProvince,
         include_unassigned_branch: includeUnassignedBranch,
-        trang_thai_don: status,
+        trang_thai_don: pseudoStatus ? null : status,
+        refund_filter: refundFilter,
         start_utc: startUtc,
         end_utc: endUtc,
         pagination,
@@ -980,7 +1030,12 @@ export class BookingService {
 
     if (
       actor.ma_chi_nhanh === null ||
-      (order.ma_chi_nhanh_ban !== null && order.ma_chi_nhanh_ban !== actor.ma_chi_nhanh)
+      !actor.tinh_thanh_chi_nhanh ||
+      !isSameProvince(order.tinh_di, actor.tinh_thanh_chi_nhanh) ||
+      (order.ma_chi_nhanh_ban !== null && order.ma_chi_nhanh_ban !== actor.ma_chi_nhanh) ||
+      (order.tinh_thanh_chi_nhanh_ban !== null &&
+        order.tinh_thanh_chi_nhanh_ban !== undefined &&
+        !isSameProvince(order.tinh_thanh_chi_nhanh_ban, actor.tinh_thanh_chi_nhanh))
     ) {
       throw new AppError(
         HTTP_STATUS.FORBIDDEN,
@@ -1124,6 +1179,48 @@ export class BookingService {
     }
 
     return error;
+  }
+
+  private isOverdue(order: { trang_thai_don: string; thoi_gian_tao: string }): boolean {
+    if (order.trang_thai_don !== DON_DAT_VE_STATUS.CHO_THANH_TOAN) {
+      return false;
+    }
+
+    const createdAt = new Date(order.thoi_gian_tao).getTime();
+    if (Number.isNaN(createdAt)) {
+      return false;
+    }
+
+    return this.now().getTime() >= createdAt + this.paymentTimeoutMinutes * 60_000;
+  }
+
+  public async expireOrderIfOverdue(orderId: string): Promise<boolean> {
+    let released: ExpiredBookingOrder | null = null;
+
+    await withTransaction(async (connection) => {
+      const order = await this.dependencies.repository.lockOrder(orderId, connection);
+      if (!order || !this.isOverdue(order)) {
+        return;
+      }
+
+      await this.dependencies.repository.cancelOrder(orderId, connection);
+
+      const maChuyen = order.ma_chuyen ?? order.chi_tiet_ve[0]?.ma_chuyen ?? null;
+      if (maChuyen !== null && order.chi_tiet_ve.length > 0) {
+        released = {
+          ma_don_ve: order.ma_don_ve,
+          ma_chuyen: maChuyen,
+          danh_sach_ghe: order.chi_tiet_ve.map((ticket) => ticket.ky_hieu_ghe),
+        };
+      }
+    });
+
+    if (!released) {
+      return false;
+    }
+
+    this.publishReleased(released, 'BOOKING_EXPIRED');
+    return true;
   }
 
   private expiryFor(status: string, createdAt: string): string | null {

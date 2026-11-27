@@ -39,11 +39,13 @@ export class OrderExpiryJob {
     }
 
     this.running = true;
+    let acquired = false;
 
     try {
       if (!(await this.lock.tryAcquire('booking-expiry', this.intervalMs * 2))) {
         return;
       }
+      acquired = true;
 
       const expired = await this.bookingService.expirePendingOrders(50);
       if (expired.length > 0) {
@@ -55,6 +57,9 @@ export class OrderExpiryJob {
     } catch (error) {
       logger.error({ err: error }, 'booking_expiry_job_failed');
     } finally {
+      if (acquired) {
+        await this.lock.release?.('booking-expiry').catch(() => undefined);
+      }
       this.running = false;
     }
   }

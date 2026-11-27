@@ -74,6 +74,7 @@ export function groupTicketsByOrder(tickets: Ticket[]): TicketOrderGroup[] {
         tinh_di: ticket.tinh_di,
         tinh_den: ticket.tinh_den,
         thoi_gian_xuat_ben: ticket.thoi_gian_xuat_ben,
+        thoi_gian_het_han: ticket.thoi_gian_het_han ?? null,
         ma_chuyen: ticket.ma_chuyen,
         tickets: [ticket],
         tong_tien: Number(ticket.gia_ve),

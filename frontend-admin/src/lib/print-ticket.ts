@@ -47,8 +47,7 @@ export function printTicketQr(input: PrintTicketInput): boolean {
     .seat { text-align: center; font-size: 26px; font-weight: 800; margin: 4px 0 10px; }
     .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin: 5px 0; }
     .label { color: #475467; }
-    .value { font-weight: 700; text-align: right; }
-    .ticket-code { text-align: center; font-size: 11px; color: #475467; word-break: break-all; }
+    .value { font-weight: 700; text-align: right; overflow-wrap: anywhere; }
     .footer { text-align: center; font-size: 10px; color: #475467; margin-top: 14px; line-height: 1.5; }
   </style>
 </head>
@@ -67,7 +66,6 @@ export function printTicketQr(input: PrintTicketInput): boolean {
     <div class="row"><span class="label">Giá vé</span><span class="value">${escapeHtml(formatCurrency(ticket.gia_ve))}</span></div>
     <div class="row"><span class="label">Soát vé</span><span class="value">${statusLabel}</span></div>
     <div class="divider"></div>
-    <div class="ticket-code">${escapeHtml(ticket.ma_qr_kiem_tra)}</div>
     <div class="footer">
       Xuất lúc ${formatDateTime(new Date())}<br />
       Vui lòng đưa mã QR cho tài xế khi lên xe.

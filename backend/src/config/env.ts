@@ -181,14 +181,7 @@ if (cookieSameSite === 'none' && !cookieSecure) {
 }
 
 const saltRounds = readInt('BCRYPT_SALT_ROUNDS', 10, 4, 15);
-const seatLockTtlSeconds = readInt('SEAT_LOCK_TTL_SECONDS', 480, 60, 1_800);
-const seatLockMaxExtendSeconds = readInt('SEAT_LOCK_MAX_EXTEND_SECONDS', 900, 60, 3_600);
-
-if (seatLockMaxExtendSeconds < seatLockTtlSeconds) {
-  errors.push(
-    'SEAT_LOCK_MAX_EXTEND_SECONDS must be greater than or equal to SEAT_LOCK_TTL_SECONDS',
-  );
-}
+const seatLockTtlSeconds = readInt('SEAT_LOCK_TTL_SECONDS', 300, 60, 1_800);
 
 const corsOrigins = readList('CORS_ORIGINS', ['http://localhost:5173', 'http://localhost:3001']);
 
@@ -282,16 +275,15 @@ export const config = {
   },
   seatLock: {
     ttlSeconds: seatLockTtlSeconds,
-    maxExtendSeconds: seatLockMaxExtendSeconds,
     mirrorEnabled: readBool('SEAT_LOCK_MIRROR_ENABLED', true),
-    sweepIntervalSeconds: readInt('SEAT_LOCK_SWEEP_INTERVAL_SECONDS', 30, 5, 600),
+    sweepIntervalSeconds: readInt('SEAT_LOCK_SWEEP_INTERVAL_SECONDS', 10, 5, 600),
   },
   booking: {
     paymentTimeoutMinutes: readInt('PAYMENT_TIMEOUT_MINUTES', 15, 1, 120),
     idempotencyTtlSeconds: readInt('BOOKING_IDEMPOTENCY_TTL_SECONDS', 86_400, 60, 604_800),
     maxSeatsPerOrder: readInt('MAX_SEATS_PER_ORDER', 5, 1, 20),
     tripBookingCloseMinutes: readInt('TRIP_BOOKING_CLOSE_MINUTES', 30, 0, 1_440),
-    expiryScanIntervalSeconds: readInt('BOOKING_EXPIRY_INTERVAL_SECONDS', 15, 5, 600),
+    expiryScanIntervalSeconds: readInt('BOOKING_EXPIRY_INTERVAL_SECONDS', 30, 5, 600),
   },
   socket: {
     path: readString('SOCKET_PATH', '/socket.io'),
@@ -324,8 +316,7 @@ export const config = {
   qr: {
     secret: qrSecret,
     issuer: readString('QR_ISSUER', 'MIKEY'),
-    checkinOpenHoursBefore: readInt('QR_CHECKIN_OPEN_HOURS_BEFORE', 24, 0, 168),
-    checkinCloseHoursAfter: readInt('QR_CHECKIN_CLOSE_HOURS_AFTER', 2, 0, 168),
+    checkinOpenMinutesBefore: readInt('QR_CHECKIN_OPEN_MINUTES_BEFORE', 120, 0, 10_080),
   },
   rateLimit: {
     windowMs: readInt('RATE_LIMIT_WINDOW_MS', 60_000, 1_000, 3_600_000),

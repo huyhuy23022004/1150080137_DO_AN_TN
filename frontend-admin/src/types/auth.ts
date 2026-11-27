@@ -6,6 +6,7 @@ export interface PublicUser {
   so_dien_thoai: string;
   email: string | null;
   ma_chi_nhanh: number | null;
+  ten_chi_nhanh?: string | null;
   ten_vai_tro: RoleName;
   trang_thai_tai_khoan: string;
   thoi_gian_tao: string;

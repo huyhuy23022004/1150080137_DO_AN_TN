@@ -277,7 +277,6 @@ export function TicketDetailScreen({ route, navigation }: Props) {
       {!display.cancelled ? (
         <View style={styles.qrCard}>
           <Text style={styles.qrTitle}>Mã QR lên xe</Text>
-          <Text style={styles.qrHint}>Đưa mã này cho tài xế để soát vé khi lên xe.</Text>
 
           {qr ? (
             <View style={styles.qrFrame}>
@@ -292,9 +291,10 @@ export function TicketDetailScreen({ route, navigation }: Props) {
             </View>
           )}
 
-          <Text style={styles.qrToken} selectable>
-            {ticket.ma_qr_kiem_tra}
+          <Text style={styles.qrTicketLine}>
+            Mã vé: {ticket.ma_ve} · Ghế {ticket.ky_hieu_ghe}
           </Text>
+          <Text style={styles.qrHint}>Xuất trình mã QR hoặc đọc mã vé cho tài xế khi lên xe.</Text>
         </View>
       ) : null}
 
@@ -476,10 +476,12 @@ const styles = StyleSheet.create({
     color: colors.muted,
     textAlign: 'center',
   },
-  qrToken: {
-    fontSize: 11,
-    color: colors.muted,
-    letterSpacing: 0.5,
+  qrTicketLine: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+    textAlign: 'center',
+    marginTop: spacing.xs,
   },
   section: {
     backgroundColor: colors.surface,

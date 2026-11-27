@@ -99,6 +99,25 @@ export function normalizeApiError(error: unknown): ApiError {
   return new ApiError('Đã có lỗi xảy ra, vui lòng thử lại');
 }
 
+function firstDetailMessage(details: unknown): string | null {
+  if (!Array.isArray(details) || details.length === 0) {
+    return null;
+  }
+
+  const first = details[0];
+  if (typeof first !== 'object' || first === null || !('message' in first)) {
+    return null;
+  }
+
+  const message = (first as { message?: unknown }).message;
+  return typeof message === 'string' && message.trim() ? message.trim() : null;
+}
+
+export function getApiErrorMessage(error: unknown): string {
+  const normalized = normalizeApiError(error);
+  return firstDetailMessage(normalized.details) ?? normalized.message;
+}
+
 export function refreshSession(): Promise<AuthPayload> {
   if (refreshPromise) {
     return refreshPromise;

@@ -93,4 +93,51 @@ describe('MyTicketsScreen', () => {
     expect(view.getByText(refundedTicket.ly_do_hoan ?? '')).toBeOnTheScreen();
     expect(view.queryByText('Đã lên xe')).not.toBeOnTheScreen();
   });
+
+  it('shows pending payment expiry and silently refetches when it passes', async () => {
+    const expiresAt = new Date(Date.now() + 80).toISOString();
+    const pendingTicket: Ticket = {
+      ...refundedTicket,
+      ma_don_ve: '1684',
+      ma_dinh_danh_don: 'MIKEY261127000001',
+      trang_thai_don: 'CHO_THANH_TOAN',
+      trang_thai_ve: 'HIEU_LUC',
+      trang_thai_soat_ve: 'CHUA_LEN_XE',
+      thoi_gian_soat_ve: null,
+      tai_xe_soat_ve: null,
+      so_tien_hoan: '0',
+      ly_do_hoan: null,
+      thoi_gian_hoan: null,
+      thoi_gian_het_han: expiresAt,
+    };
+    const cancelledTicket: Ticket = {
+      ...pendingTicket,
+      trang_thai_don: 'DA_HUY',
+      trang_thai_ve: 'DA_HUY',
+      thoi_gian_het_han: null,
+    };
+    mockedTicketsApi.listMine
+      .mockResolvedValueOnce({
+        items: [pendingTicket],
+        meta: { page: 1, limit: 100, total: 1, total_pages: 1 },
+      })
+      .mockResolvedValue({
+        items: [cancelledTicket],
+        meta: { page: 1, limit: 100, total: 1, total_pages: 1 },
+      });
+
+    const view = await renderScreen();
+
+    expect(await view.findByText(/Hết hạn thanh toán:/)).toBeOnTheScreen();
+
+    await waitFor(
+      () => {
+        expect(mockedTicketsApi.listMine).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 1_500 },
+    );
+    await waitFor(() => {
+      expect(view.queryByText(/Hết hạn thanh toán:/)).not.toBeOnTheScreen();
+    });
+  });
 });

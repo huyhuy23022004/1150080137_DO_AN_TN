@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TripService } from '../../src/modules/trips/trips.service';
-import type { TripRecord, TripRepositoryPort } from '../../src/modules/trips/trips.types';
+import type {
+  TripRecord,
+  TripRepositoryPort,
+  TripRouteInfo,
+  TripScheduleCandidate,
+} from '../../src/modules/trips/trips.types';
 import type { SeatRecord } from '../../src/modules/vehicle-types/vehicle-types.types';
 
 vi.mock('../../src/db/transaction', () => ({
@@ -71,8 +76,8 @@ function createRepository(overrides: Partial<TripRepositoryPort> = {}): TripRepo
     })),
     findRouteStops: vi.fn(async () => []),
     findSeatLayout: vi.fn(async () => []),
-    findVehicleConflict: vi.fn(async () => null),
-    findDriverConflict: vi.fn(async () => null),
+    findVehicleConflict: vi.fn(async () => []),
+    findDriverConflict: vi.fn(async () => []),
     create: vi.fn(async () => 10),
     update: vi.fn(async () => undefined),
     updateStatus: vi.fn(async () => undefined),
@@ -88,6 +93,33 @@ function createRepository(overrides: Partial<TripRepositoryPort> = {}): TripRepo
   };
 
   return Object.assign(repository, overrides);
+}
+
+function routeInfo(
+  maTuyen: number,
+  tinhDi: string,
+  tinhDen: string,
+  durationMinutes: number,
+): TripRouteInfo {
+  return {
+    ma_tuyen: maTuyen,
+    ten_tuyen: `${tinhDi} - ${tinhDen}`,
+    tinh_di: tinhDi,
+    tinh_den: tinhDen,
+    thoi_gian_chay_du_kien: durationMinutes,
+    trang_thai: true,
+  };
+}
+
+function scheduleCandidate(overrides: Partial<TripScheduleCandidate> = {}): TripScheduleCandidate {
+  return {
+    ma_chuyen: 99,
+    tinh_di: 'TP. Hồ Chí Minh',
+    tinh_den: 'Khánh Hòa',
+    thoi_gian_xuat_ben: '2026-10-22T01:00:00.000Z',
+    thoi_gian_den_du_kien: '2026-10-22T09:00:00.000Z',
+    ...overrides,
+  };
 }
 
 const createInput = {
@@ -127,13 +159,223 @@ describe('TripService', () => {
 
   it('rejects a vehicle that is already assigned to an overlapping trip', async () => {
     const repository = createRepository({
-      findVehicleConflict: vi.fn(async () => 99),
+      findVehicleConflict: vi.fn(async () => [
+        scheduleCandidate({
+          thoi_gian_xuat_ben: '2026-10-22T00:00:00.000Z',
+          thoi_gian_den_du_kien: '2026-10-22T02:00:00.000Z',
+        }),
+      ]),
     });
     const service = new TripService(repository);
 
     await expect(service.create(createInput)).rejects.toMatchObject({
       statusCode: 409,
       code: 'TRIP_VEHICLE_CONFLICT',
+    });
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a driver that is already assigned to an overlapping trip', async () => {
+    const repository = createRepository({
+      findDriverConflict: vi.fn(async () => [
+        scheduleCandidate({
+          thoi_gian_xuat_ben: '2026-10-22T00:00:00.000Z',
+          thoi_gian_den_du_kien: '2026-10-22T02:00:00.000Z',
+        }),
+      ]),
+    });
+    const service = new TripService(repository);
+
+    await expect(service.create(createInput)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'TRIP_DRIVER_CONFLICT',
+    });
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['16:00', '2026-10-22T09:00:00.000Z', '2026-10-22T17:00:00.000Z'],
+    ['16:30', '2026-10-22T09:30:00.000Z', '2026-10-22T17:30:00.000Z'],
+  ])(
+    'rejects a return trip at %s without the 60-minute turnaround buffer',
+    async (_label, start, end) => {
+      const repository = createRepository({
+        lockRoute: vi.fn(async () => routeInfo(156, 'Khánh Hòa', 'TP. Hồ Chí Minh', 480)),
+        lockVehicle: vi.fn(async () => ({
+          ma_xe: 1,
+          ma_loai_xe: 1,
+          bien_so_xe: '51B-289.45',
+          trang_thai: 'HOAT_DONG',
+        })),
+        lockDriver: vi.fn(async () => ({
+          ma_nguoi_dung: '3',
+          ho_va_ten: 'Nguyễn Văn Tài',
+          ten_vai_tro: 'TAI_XE',
+          trang_thai_tai_khoan: 'HOAT_DONG',
+          ma_chi_nhanh: 1,
+        })),
+        findVehicleConflict: vi.fn(async () => [
+          scheduleCandidate({
+            thoi_gian_xuat_ben: '2026-10-22T01:00:00.000Z',
+            thoi_gian_den_du_kien: '2026-10-22T09:00:00.000Z',
+          }),
+        ]),
+        findDriverConflict: vi.fn(async () => []),
+      });
+      const service = new TripService(repository);
+
+      await expect(
+        service.create({
+          ...createInput,
+          ma_tuyen: 156,
+          thoi_gian_xuat_ben: start,
+          thoi_gian_den_du_kien: end,
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'TRIP_VEHICLE_CONFLICT',
+        message: expect.stringContaining('Khánh Hòa'),
+      });
+      expect(repository.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('allows a return trip at 17:00 with exactly 60 minutes of turnaround', async () => {
+    const repository = createRepository({
+      lockRoute: vi.fn(async () => routeInfo(156, 'Khánh Hòa', 'TP. Hồ Chí Minh', 480)),
+      findVehicleConflict: vi.fn(async () => [
+        scheduleCandidate({
+          thoi_gian_xuat_ben: '2026-10-22T01:00:00.000Z',
+          thoi_gian_den_du_kien: '2026-10-22T09:00:00.000Z',
+        }),
+      ]),
+      findDriverConflict: vi.fn(async () => []),
+    });
+    const service = new TripService(repository);
+
+    await expect(
+      service.create({
+        ...createInput,
+        ma_tuyen: 156,
+        thoi_gian_xuat_ben: '2026-10-22T10:00:00.000Z',
+        thoi_gian_den_du_kien: '2026-10-22T18:00:00.000Z',
+      }),
+    ).resolves.toMatchObject({ ma_chuyen: 10 });
+    expect(repository.create).toHaveBeenCalled();
+  });
+
+  it('rejects a different-origin trip without deadhead time plus buffer', async () => {
+    const repository = createRepository({
+      findVehicleConflict: vi.fn(async () => [
+        scheduleCandidate({
+          thoi_gian_xuat_ben: '2026-10-22T01:00:00.000Z',
+          thoi_gian_den_du_kien: '2026-10-22T09:00:00.000Z',
+        }),
+      ]),
+      findDriverConflict: vi.fn(async () => []),
+    });
+    const service = new TripService(repository);
+
+    await expect(
+      service.create({
+        ...createInput,
+        thoi_gian_xuat_ben: '2026-10-22T10:00:00.000Z',
+        thoi_gian_den_du_kien: '2026-10-22T16:30:00.000Z',
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'TRIP_VEHICLE_CONFLICT',
+      message: expect.stringContaining('quay đầu'),
+    });
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('allows a different-origin trip the next morning when deadhead time is sufficient', async () => {
+    const repository = createRepository({
+      findVehicleConflict: vi.fn(async () => [
+        scheduleCandidate({
+          thoi_gian_xuat_ben: '2026-10-22T01:00:00.000Z',
+          thoi_gian_den_du_kien: '2026-10-22T09:00:00.000Z',
+        }),
+      ]),
+      findDriverConflict: vi.fn(async () => []),
+    });
+    const service = new TripService(repository);
+
+    await expect(
+      service.create({
+        ...createInput,
+        thoi_gian_xuat_ben: '2026-10-23T01:00:00.000Z',
+        thoi_gian_den_du_kien: '2026-10-23T07:30:00.000Z',
+      }),
+    ).resolves.toMatchObject({ ma_chuyen: 10 });
+    expect(repository.create).toHaveBeenCalled();
+  });
+
+  it('rejects a new outbound trip overlapping an existing reverse trip', async () => {
+    const repository = createRepository({
+      findVehicleConflict: vi.fn(async () => [
+        scheduleCandidate({
+          tinh_di: 'Khánh Hòa',
+          tinh_den: 'TP. Hồ Chí Minh',
+          thoi_gian_xuat_ben: '2026-10-22T01:00:00.000Z',
+          thoi_gian_den_du_kien: '2026-10-22T09:00:00.000Z',
+        }),
+      ]),
+      findDriverConflict: vi.fn(async () => []),
+    });
+    const service = new TripService(repository);
+
+    await expect(
+      service.create({
+        ...createInput,
+        thoi_gian_xuat_ben: '2026-10-22T02:00:00.000Z',
+        thoi_gian_den_du_kien: '2026-10-22T08:00:00.000Z',
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'TRIP_VEHICLE_CONFLICT',
+    });
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('vẫn cho gán xe đang chạy hôm nay vào chuyến ngày khác không trùng giờ', async () => {
+    const repository = createRepository({
+      lockVehicle: vi.fn(async () => ({
+        ma_xe: 1,
+        ma_loai_xe: 1,
+        bien_so_xe: '51B-289.45',
+        trang_thai: 'DANG_CHAY',
+      })),
+      findVehicleConflict: vi.fn(async () => []),
+      findDriverConflict: vi.fn(async () => []),
+    });
+    const service = new TripService(repository);
+
+    await expect(
+      service.create({
+        ...createInput,
+        thoi_gian_xuat_ben: '2026-10-23T01:00:00.000Z',
+        thoi_gian_den_du_kien: '2026-10-23T07:30:00.000Z',
+      }),
+    ).resolves.toMatchObject({ ma_chuyen: 10 });
+    expect(repository.create).toHaveBeenCalled();
+  });
+
+  it('chặn gán xe đang bảo dưỡng vào chuyến mới', async () => {
+    const repository = createRepository({
+      lockVehicle: vi.fn(async () => ({
+        ma_xe: 1,
+        ma_loai_xe: 1,
+        bien_so_xe: '51B-289.45',
+        trang_thai: 'BAO_DUONG',
+      })),
+    });
+    const service = new TripService(repository);
+
+    await expect(service.create(createInput)).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'VEHICLE_NOT_AVAILABLE',
     });
     expect(repository.create).not.toHaveBeenCalled();
   });
@@ -165,11 +407,101 @@ describe('TripService', () => {
     });
     const service = new TripService(repository);
 
-    await expect(service.update(10, createInput)).rejects.toMatchObject({
+    await expect(
+      service.update(10, {
+        ...createInput,
+        thoi_gian_xuat_ben: '2026-10-22T09:00:00+07:00',
+        thoi_gian_den_du_kien: '2026-10-22T15:30:00+07:00',
+      }),
+    ).rejects.toMatchObject({
       statusCode: 409,
       code: 'TRIP_IN_USE',
     });
     expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('cho phép đổi xe thay thế cùng loại khi chuyến đã có vé', async () => {
+    const repository = createRepository({
+      lockTripRow: vi.fn(async () => baseTrip({ ma_xe: 2 })),
+      lockVehicle: vi.fn(async () => ({
+        ma_xe: 1,
+        ma_loai_xe: 1,
+        bien_so_xe: '51B-289.45',
+        trang_thai: 'HOAT_DONG',
+      })),
+      countTickets: vi.fn(async () => 2),
+    });
+    const service = new TripService(repository);
+
+    await expect(service.update(10, createInput)).resolves.toMatchObject({ ma_xe: 1 });
+    expect(repository.update).toHaveBeenCalledWith(
+      10,
+      expect.objectContaining({ ma_xe: 1 }),
+      expect.anything(),
+    );
+  });
+
+  it('chặn đổi xe thay thế khác loại khi chuyến đã có vé hoặc ghế giữ', async () => {
+    const repository = createRepository({
+      lockTripRow: vi.fn(async () => baseTrip({ ma_xe: 2 })),
+      lockVehicle: vi.fn(async () => ({
+        ma_xe: 1,
+        ma_loai_xe: 2,
+        bien_so_xe: '51B-289.45',
+        trang_thai: 'HOAT_DONG',
+      })),
+      countTickets: vi.fn(async () => 0),
+      findHeldSeatCodes: vi.fn(async () => new Set(['A01'])),
+    });
+    const service = new TripService(repository);
+
+    await expect(service.update(10, createInput)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'TRIP_IN_USE',
+      message: expect.stringContaining('cùng loại'),
+    });
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('chặn đổi xe thay thế khi trùng lịch của xe mới', async () => {
+    const repository = createRepository({
+      lockTripRow: vi.fn(async () => baseTrip({ ma_xe: 2 })),
+      countTickets: vi.fn(async () => 2),
+      findVehicleConflict: vi.fn(async () => [
+        scheduleCandidate({
+          thoi_gian_xuat_ben: '2026-10-22T00:00:00.000Z',
+          thoi_gian_den_du_kien: '2026-10-22T02:00:00.000Z',
+        }),
+      ]),
+    });
+    const service = new TripService(repository);
+
+    await expect(service.update(10, createInput)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'TRIP_VEHICLE_CONFLICT',
+    });
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('chặn bắt đầu chuyến khi xe đang bảo dưỡng', async () => {
+    const repository = createRepository({
+      findById: vi.fn(async () => baseTrip({ trang_thai: 'SAP_CHAY', ma_xe: 261 })),
+      findVehicleById: vi.fn(async () => ({
+        ma_xe: 261,
+        ma_loai_xe: 1,
+        bien_so_xe: '51B-456.78',
+        trang_thai: 'BAO_DUONG',
+      })),
+      countTickets: vi.fn(async () => 0),
+    });
+    const service = new TripService(repository);
+
+    await expect(service.changeStatus(10, 'DANG_CHAY')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'VEHICLE_NOT_AVAILABLE',
+      message: expect.stringContaining('bảo dưỡng'),
+    });
+    expect(repository.updateStatus).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid trip status transition', async () => {
@@ -212,6 +544,41 @@ describe('TripService', () => {
         orderBy: 'driverPriority',
       }),
     );
+  });
+
+  it('chỉ trả chuyến xuất phát đúng tỉnh của chi nhánh cho Phòng vé', async () => {
+    const repository = createRepository();
+    const service = new TripService(repository);
+
+    await service.searchForSale(
+      { ma_tuyen: '1', page: '1', limit: '20' },
+      { all: false, ma_chi_nhanh: 2, tinh_thanh: 'TP. Hồ Chí Minh' },
+    );
+
+    expect(repository.search).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tinh_di: 'TP. Hồ Chí Minh',
+        ma_tuyen: 1,
+      }),
+    );
+  });
+
+  it('chặn Phòng vé xem chi tiết chuyến của chi nhánh khác', async () => {
+    const repository = createRepository({
+      findById: vi.fn(async () => baseTrip({ tinh_di: 'Lâm Đồng' })),
+    });
+    const service = new TripService(repository);
+
+    await expect(
+      service.getSaleById(10, {
+        all: false,
+        ma_chi_nhanh: 2,
+        tinh_thanh: 'TP. Hồ Chí Minh',
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'FORBIDDEN',
+    });
   });
 
   it('rejects an invalid status for the driver trip list', async () => {
@@ -279,12 +646,35 @@ describe('TripService', () => {
       findBookedSeatCodes: vi.fn(async () => new Set(['A01'])),
       findHeldSeatCodes: vi.fn(async () => new Set(['A02'])),
     });
-    const service = new TripService(repository);
+    const service = new TripService(repository, {
+      getActiveSeatCodes: vi.fn(async () => new Set(['A02'])),
+      getActiveSeatExpirations: vi.fn(async () => new Map([['A02', '2026-10-22T01:05:00.000Z']])),
+    });
 
     const seatMap = await service.getSeatMap(10);
 
     expect(seatMap.tong_so_ghe).toBe(3);
     expect(seatMap.so_ghe_trong).toBe(1);
     expect(seatMap.ghe.map((seat) => seat.trang_thai)).toEqual(['DA_DAT', 'DANG_GIU', 'TRONG']);
+    expect(seatMap.ghe[1]?.expires_at).toBe('2026-10-22T01:05:00.000Z');
+  });
+
+  it('returns expired held seats as available in the public seat map', async () => {
+    const repository = createRepository({
+      findSeatLayout: vi.fn(async (): Promise<SeatRecord[]> => [
+        { ma_ghe: 1, ky_hieu_ghe: 'A01', tang: 1, hang: 1, cot: 1, loai_cho: 'VIP' },
+      ]),
+      findBookedSeatCodes: vi.fn(async () => new Set<string>()),
+      findHeldSeatCodes: vi.fn(async () => new Set<string>()),
+    });
+    const service = new TripService(repository, {
+      getActiveSeatCodes: vi.fn(async () => new Set<string>()),
+      getActiveSeatExpirations: vi.fn(async () => new Map<string, string>()),
+    });
+
+    const seatMap = await service.getSeatMap(10);
+
+    expect(seatMap.so_ghe_trong).toBe(1);
+    expect(seatMap.ghe[0]).toMatchObject({ trang_thai: 'TRONG', expires_at: null });
   });
 });

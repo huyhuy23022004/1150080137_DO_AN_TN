@@ -4,13 +4,9 @@ import { config } from '../../config/env';
 import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
 import { getMySqlErrorCode } from '../../common/errors/db-errors';
-import {
-  DON_DAT_VE_STATUS,
-  ROLES,
-  TRANG_THAI_THANH_TOAN,
-  type RoleName,
-} from '../../common/constants';
+import { DON_DAT_VE_STATUS, ROLES, TRANG_THAI_THANH_TOAN } from '../../common/constants';
 import { HTTP_STATUS } from '../../common/http-status';
+import { isGlobalScopeRole, isSameProvince } from '../../common/branch-scope';
 import { withTransaction } from '../../db/transaction';
 import { publishSeatBooked } from '../../realtime/events';
 import {
@@ -27,11 +23,15 @@ import type {
   VnpayProcessResult,
 } from './payments.types';
 
-const READ_ALL_ROLES: readonly RoleName[] = [ROLES.QUAN_TRI_VIEN, ROLES.DIEU_HANH];
+export interface PaymentOrderExpiryPort {
+  expireOrderIfOverdue(orderId: string): Promise<boolean>;
+}
 
 export interface PaymentServiceDependencies {
   repository: PaymentRepositoryPort;
   settings?: VnpaySettings;
+  bookingExpiry?: PaymentOrderExpiryPort;
+  paymentTimeoutMinutes?: number;
   now?: () => Date;
 }
 
@@ -80,11 +80,16 @@ function result(
 export class PaymentService {
   private readonly repository: PaymentRepositoryPort;
   private readonly settings: VnpaySettings;
+  private readonly bookingExpiry?: PaymentOrderExpiryPort;
+  private readonly paymentTimeoutMinutes: number;
   private readonly now: () => Date;
 
   public constructor(dependencies: PaymentServiceDependencies) {
     this.repository = dependencies.repository;
     this.settings = dependencies.settings ?? defaultSettings();
+    this.bookingExpiry = dependencies.bookingExpiry;
+    this.paymentTimeoutMinutes =
+      dependencies.paymentTimeoutMinutes ?? config.booking.paymentTimeoutMinutes;
     this.now = dependencies.now ?? (() => new Date());
   }
 
@@ -112,6 +117,18 @@ export class PaymentService {
 
     this.ensureOrderAccess(order, actor);
 
+    if (
+      order.trang_thai_don === DON_DAT_VE_STATUS.CHO_THANH_TOAN &&
+      this.bookingExpiry &&
+      (await this.bookingExpiry.expireOrderIfOverdue(order.ma_don_ve))
+    ) {
+      throw new AppError(
+        HTTP_STATUS.CONFLICT,
+        ERROR_CODES.BOOKING_EXPIRED,
+        'Đơn đặt vé đã quá hạn thanh toán và tự động bị hủy',
+      );
+    }
+
     if (order.trang_thai_don === DON_DAT_VE_STATUS.DA_THANH_TOAN) {
       throw new AppError(
         HTTP_STATUS.CONFLICT,
@@ -124,7 +141,9 @@ export class PaymentService {
       throw new AppError(
         HTTP_STATUS.CONFLICT,
         ERROR_CODES.PAYMENT_INVALID_STATE,
-        'Đơn đặt vé không ở trạng thái chờ thanh toán',
+        order.trang_thai_don === DON_DAT_VE_STATUS.DA_HUY
+          ? 'Đơn đặt vé đã bị hủy hoặc không còn chờ thanh toán. Vui lòng tải lại trang.'
+          : 'Đơn đặt vé không ở trạng thái chờ thanh toán',
       );
     }
 
@@ -133,7 +152,7 @@ export class PaymentService {
       throw new AppError(
         HTTP_STATUS.CONFLICT,
         ERROR_CODES.PAYMENT_NOT_FOUND,
-        'Đơn đặt vé không có giao dịch VNPAY',
+        'Đơn đặt vé không sử dụng phương thức thanh toán VNPAY',
       );
     }
 
@@ -146,12 +165,29 @@ export class PaymentService {
     }
 
     const now = this.now();
+    const orderCreatedAt = new Date(order.thoi_gian_tao).getTime();
+    const orderExpiresAt = Number.isFinite(orderCreatedAt)
+      ? orderCreatedAt + this.paymentTimeoutMinutes * 60_000
+      : now.getTime() + this.settings.expireMinutes * 60_000;
+    const expireAt = new Date(
+      Math.min(orderExpiresAt, now.getTime() + this.settings.expireMinutes * 60_000),
+    );
+
+    if (expireAt.getTime() <= now.getTime()) {
+      throw new AppError(
+        HTTP_STATUS.CONFLICT,
+        ERROR_CODES.BOOKING_EXPIRED,
+        'Đơn đặt vé đã quá hạn thanh toán và tự động bị hủy',
+      );
+    }
+
     const paymentUrl = buildVnpayPaymentUrl(this.settings, {
       txnRef: order.ma_dinh_danh_don,
       amount: order.tong_tien,
       orderInfo: `Thanh toan ve MIKEY ${order.ma_dinh_danh_don}`,
       ipAddr,
       createdAt: now,
+      expireAt,
     });
 
     return {
@@ -159,9 +195,7 @@ export class PaymentService {
       ma_dinh_danh_don: order.ma_dinh_danh_don,
       so_tien: order.tong_tien,
       payment_url: paymentUrl,
-      het_han_thanh_toan: new Date(
-        now.getTime() + this.settings.expireMinutes * 60_000,
-      ).toISOString(),
+      het_han_thanh_toan: expireAt.toISOString(),
     };
   }
 
@@ -323,13 +357,18 @@ export class PaymentService {
       return;
     }
 
-    if (READ_ALL_ROLES.includes(actor.ten_vai_tro)) {
+    if (isGlobalScopeRole(actor.ten_vai_tro)) {
       return;
     }
 
     if (
       actor.ma_chi_nhanh === null ||
-      (order.ma_chi_nhanh_ban !== null && order.ma_chi_nhanh_ban !== actor.ma_chi_nhanh)
+      !actor.tinh_thanh_chi_nhanh ||
+      !isSameProvince(order.tinh_di, actor.tinh_thanh_chi_nhanh) ||
+      (order.ma_chi_nhanh_ban !== null && order.ma_chi_nhanh_ban !== actor.ma_chi_nhanh) ||
+      (order.tinh_thanh_chi_nhanh_ban !== null &&
+        order.tinh_thanh_chi_nhanh_ban !== undefined &&
+        !isSameProvince(order.tinh_thanh_chi_nhanh_ban, actor.tinh_thanh_chi_nhanh))
     ) {
       throw forbiddenError();
     }

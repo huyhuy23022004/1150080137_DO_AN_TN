@@ -23,7 +23,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { QueryErrorAlert } from '@/components/common/QueryErrorAlert';
 import { TableToolbar } from '@/components/common/TableToolbar';
-import { OrderStatusTag, PaymentStatusTag } from '@/components/common/StatusTag';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { canConfirmCash } from '@/lib/roles';
 import { formatCurrency, formatDateTime } from '@/lib/format';
@@ -32,16 +31,19 @@ import type {
   BookingDetail,
   BookingListItem,
   BookingTicket,
-  OrderStatus,
+  OrderStatusFilter,
   PaymentMethod,
+  PaymentStatus,
 } from '@/types/booking';
 import {
   useBookingDetail,
   useBookings,
   useCancelBooking,
   useConfirmCashBooking,
+  useCreateVnpayPayment,
   useRefundBooking,
 } from '../hooks';
+import { OrderPaymentTag, OrderStatusTags } from '../OrderStatusTags';
 import { TicketQrList } from '../TicketQrList';
 
 interface PaginationState {
@@ -49,9 +51,11 @@ interface PaginationState {
   limit: number;
 }
 
-const ORDER_STATUS_OPTIONS: Array<{ value: OrderStatus; label: string }> = [
+const ORDER_STATUS_OPTIONS: Array<{ value: OrderStatusFilter; label: string }> = [
   { value: 'CHO_THANH_TOAN', label: 'Chờ thanh toán' },
   { value: 'DA_THANH_TOAN', label: 'Đã thanh toán' },
+  { value: 'HOAN_MOT_PHAN', label: 'Hoàn một phần' },
+  { value: 'DA_HOAN_TIEN', label: 'Đã hoàn tiền' },
   { value: 'DA_HUY', label: 'Đã hủy' },
 ];
 
@@ -119,7 +123,7 @@ export function OrdersPage() {
   const { message, modal } = App.useApp();
   const user = useAuthStore((state) => state.user);
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<OrderStatus | undefined>();
+  const [status, setStatus] = useState<OrderStatusFilter | undefined>();
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 20 });
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -148,9 +152,14 @@ export function OrdersPage() {
   const detailQuery = useBookingDetail(detailId, pageVisible);
   const cancelMutation = useCancelBooking();
   const cashMutation = useConfirmCashBooking();
+  const vnpayMutation = useCreateVnpayPayment();
   const refundMutation = useRefundBooking();
   const canCash = user ? canConfirmCash(user.ten_vai_tro) : false;
   const detail = detailQuery.data;
+  const paymentFallbackStatus: PaymentStatus | null =
+    detail?.thanh_toan.find((payment) => payment.trang_thai === 'THANH_CONG')?.trang_thai ??
+    detail?.thanh_toan[0]?.trang_thai ??
+    null;
   const previousTicketCheckinRef = useRef<Map<string, string> | null>(null);
 
   useEffect(() => {
@@ -204,6 +213,30 @@ export function OrdersPage() {
       message.success('Đã hủy đơn vé');
     } catch (error) {
       message.error(error instanceof Error ? error.message : 'Hủy đơn vé thất bại');
+    }
+  }
+
+  async function handlePayVnpay(): Promise<void> {
+    if (!detail) {
+      return;
+    }
+
+    const paymentTab = window.open('about:blank', '_blank');
+    if (paymentTab) {
+      paymentTab.opener = null;
+    }
+
+    try {
+      const payment = await vnpayMutation.mutateAsync(detail.ma_don_ve);
+      if (paymentTab) {
+        paymentTab.location.href = payment.payment_url;
+      } else {
+        window.location.assign(payment.payment_url);
+      }
+    } catch (error) {
+      paymentTab?.close();
+      message.error(error instanceof Error ? error.message : 'Không thể mở trang thanh toán VNPAY');
+      await Promise.allSettled([detailQuery.refetch(), bookingsQuery.refetch()]);
     }
   }
 
@@ -336,14 +369,7 @@ export function OrdersPage() {
       title: 'Trạng thái',
       key: 'trang_thai',
       width: 160,
-      render: (_value, record) => (
-        <Space direction="vertical" size={4}>
-          <OrderStatusTag status={record.trang_thai_don} />
-          {record.trang_thai_thanh_toan ? (
-            <PaymentStatusTag status={record.trang_thai_thanh_toan} />
-          ) : null}
-        </Space>
-      ),
+      render: (_value, record) => <OrderStatusTags order={record} />,
     },
     {
       title: '',
@@ -361,6 +387,11 @@ export function OrdersPage() {
   ];
 
   const canCancel = detail?.trang_thai_don === 'CHO_THANH_TOAN';
+  const canPayVnpay =
+    detail?.trang_thai_don === 'CHO_THANH_TOAN' &&
+    detail.thanh_toan.some(
+      (payment) => payment.phuong_thuc === 'VNPAY' && payment.trang_thai === 'CHO_XU_LY',
+    );
   const canCashConfirm =
     canCash &&
     detail?.trang_thai_don === 'CHO_THANH_TOAN' &&
@@ -391,7 +422,7 @@ export function OrdersPage() {
                   setPagination((current) => ({ ...current, page: 1 }));
                 }}
               />
-              <Select<OrderStatus>
+              <Select<OrderStatusFilter>
                 allowClear
                 placeholder="Trạng thái đơn"
                 style={{ width: 180 }}
@@ -476,6 +507,15 @@ export function OrdersPage() {
                   Hủy & Hoàn tiền
                 </Button>
               ) : null}
+              {canPayVnpay ? (
+                <Button
+                  type="primary"
+                  loading={vnpayMutation.isPending}
+                  onClick={() => void handlePayVnpay()}
+                >
+                  Thanh toán VNPAY
+                </Button>
+              ) : null}
               {canCashConfirm ? (
                 <Button
                   type="primary"
@@ -514,7 +554,7 @@ export function OrdersPage() {
                 {
                   key: 'status',
                   label: 'Trạng thái',
-                  children: <OrderStatusTag status={detail.trang_thai_don} />,
+                  children: <OrderStatusTags order={detail} />,
                 },
                 {
                   key: 'customer',
@@ -590,8 +630,19 @@ export function OrdersPage() {
                           Ghế {ticket.ky_hieu_ghe}
                         </Tag>
                         <Typography.Text strong>{formatCurrency(ticket.gia_ve)}</Typography.Text>
-                        <Tag color={ticket.trang_thai_ve === 'HIEU_LUC' ? 'green' : 'red'}>
-                          {ticketStatusLabel(ticket)}
+                        <Tag
+                          color={
+                            detail.trang_thai_don === 'DA_THANH_TOAN' &&
+                            ticket.trang_thai_ve === 'HIEU_LUC'
+                              ? 'green'
+                              : detail.trang_thai_don === 'CHO_THANH_TOAN'
+                                ? 'gold'
+                                : 'red'
+                          }
+                        >
+                          {detail.trang_thai_don === 'CHO_THANH_TOAN'
+                            ? 'Chờ thanh toán'
+                            : ticketStatusLabel(ticket)}
                         </Tag>
                         {ticket.trang_thai_ve === 'HIEU_LUC' ? (
                           <Tag color={ticket.trang_thai_soat_ve === 'DA_LEN_XE' ? 'cyan' : 'gold'}>
@@ -608,6 +659,7 @@ export function OrdersPage() {
 
             <div>
               <Typography.Title level={5}>Thanh toán</Typography.Title>
+              <OrderPaymentTag order={detail} fallbackStatus={paymentFallbackStatus} />
               {detail.thanh_toan.length === 0 ? (
                 <Typography.Text type="secondary">Chưa có giao dịch thanh toán.</Typography.Text>
               ) : (
@@ -618,7 +670,7 @@ export function OrdersPage() {
                         <Typography.Text strong>
                           {PAYMENT_METHOD_LABELS[payment.phuong_thuc]}
                         </Typography.Text>
-                        <PaymentStatusTag status={payment.trang_thai} />
+                        <OrderPaymentTag order={detail} fallbackStatus={payment.trang_thai} />
                         <Typography.Text>{formatCurrency(payment.so_tien)}</Typography.Text>
                         <Typography.Text type="secondary">
                           {formatDateTime(payment.thoi_gian_thanh_toan)}

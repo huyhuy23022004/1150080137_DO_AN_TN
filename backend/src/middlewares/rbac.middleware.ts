@@ -1,6 +1,6 @@
 import type { RequestHandler } from 'express';
 import type { RoleName } from '../common/constants';
-import { ROLES } from '../common/constants';
+import { isGlobalScopeRole } from '../common/branch-scope';
 import { AppError } from '../common/errors/AppError';
 import { ERROR_CODES } from '../common/errors/error-codes';
 import { HTTP_STATUS } from '../common/http-status';
@@ -45,12 +45,12 @@ export const attachBranchScope: RequestHandler = (req, _res, next) => {
     return;
   }
 
-  const isGlobalRole =
-    req.user.ten_vai_tro === ROLES.QUAN_TRI_VIEN || req.user.ten_vai_tro === ROLES.DIEU_HANH;
+  const isGlobalRole = isGlobalScopeRole(req.user.ten_vai_tro);
 
   req.scope = {
     all: isGlobalRole,
     ma_chi_nhanh: isGlobalRole ? null : req.user.ma_chi_nhanh,
+    tinh_thanh: isGlobalRole ? null : req.user.tinh_thanh_chi_nhanh,
   };
 
   next();

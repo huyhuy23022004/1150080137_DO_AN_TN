@@ -36,6 +36,7 @@ const STAFF_ACTOR: BookingActor = {
   ho_va_ten: 'Trần Thị Bán Vé',
   ten_vai_tro: 'NHAN_VIEN_PHONG_VE',
   ma_chi_nhanh: 1,
+  tinh_thanh_chi_nhanh: 'TP. Hồ Chí Minh',
 };
 
 const BASE_INPUT: CreateBookingInput = {
@@ -52,6 +53,7 @@ interface HarnessOptions {
   failSecondTicketInsert?: boolean;
   bookedSeats?: string[];
   expiredOrders?: ExpiredBookingOrder[];
+  now?: () => Date;
 }
 
 function createHarness(options: HarnessOptions = {}) {
@@ -87,6 +89,8 @@ function createHarness(options: HarnessOptions = {}) {
       email_khach: (input.email_khach as string | null) ?? null,
       ma_nhan_vien_ban: (input.ma_nhan_vien_ban as string | null) ?? null,
       ma_chi_nhanh_ban: (input.ma_chi_nhanh_ban as number | null) ?? null,
+      tinh_thanh_chi_nhanh_ban: 'TP. Hồ Chí Minh',
+      tinh_di: 'TP. Hồ Chí Minh',
       ma_diem_don: Number(input.ma_diem_don),
       ma_diem_tra: Number(input.ma_diem_tra),
       tong_tien: String(input.tong_tien),
@@ -108,6 +112,7 @@ function createHarness(options: HarnessOptions = {}) {
       ma_tuyen: 1,
       ma_loai_xe: 1,
       gia_ve_co_ban: '320000.00',
+      tinh_di: 'TP. Hồ Chí Minh',
       trang_thai: 'SAP_CHAY',
       thoi_gian_xuat_ben: '2026-10-21T12:00:00.000Z',
     })),
@@ -177,6 +182,16 @@ function createHarness(options: HarnessOptions = {}) {
       tickets.set(
         id,
         list.map((ticket) => ({ ...ticket, trang_thai_ve: 'DA_HUY' })),
+      );
+
+      const paymentList = payments.get(id) ?? [];
+      payments.set(
+        id,
+        paymentList.map((payment) =>
+          payment.trang_thai === 'CHO_XU_LY'
+            ? { ...payment, trang_thai: 'THAT_BAI' as const, thoi_gian_thanh_toan: null }
+            : payment,
+        ),
       );
     }),
     refundTickets: vi.fn(async (input) => {
@@ -251,7 +266,7 @@ function createHarness(options: HarnessOptions = {}) {
         email: 'khach@example.com',
       })),
     },
-    now: () => NOW,
+    now: options.now ?? (() => NOW),
   });
 
   return {
@@ -470,11 +485,70 @@ describe('BookingService', () => {
       },
     ]);
 
+    const released: string[] = [];
+    const unsubscribe = onSeatReleased((event) => released.push(event.reason));
+
     const expired = await harness.service.expirePendingOrders();
 
     expect(expired).toHaveLength(1);
     const stored = await harness.repository.findOrderById(order.ma_don_ve);
     expect(stored?.trang_thai_don).toBe('DA_HUY');
+    expect(stored?.chi_tiet_ve.every((ticket) => ticket.trang_thai_ve === 'DA_HUY')).toBe(true);
+    expect(stored?.thanh_toan[0]?.trang_thai).toBe('THAT_BAI');
+    expect(released).toEqual(['BOOKING_EXPIRED']);
+
+    unsubscribe();
+  });
+
+  it('tự hủy đơn quá hạn khi Admin tải lại danh sách', async () => {
+    const later = new Date(NOW.getTime() + 16 * 60_000);
+    const harness = createHarness({ now: () => later });
+    const order = await harness.service.create(BASE_INPUT, CUSTOMER_ACTOR);
+    const listItem = {
+      ma_don_ve: order.ma_don_ve,
+      ma_dinh_danh_don: order.ma_dinh_danh_don,
+      ma_khach_hang: '7',
+      ho_ten_khach: 'Nguyễn Văn Khách',
+      so_dien_thoai_khach: '0901234567',
+      email_khach: 'khach@example.com',
+      ma_nhan_vien_ban: null,
+      ma_chi_nhanh_ban: null,
+      ten_chi_nhanh: null,
+      ma_diem_don: 1,
+      ma_diem_tra: 2,
+      tong_tien: '640000.00',
+      trang_thai_don: 'CHO_THANH_TOAN',
+      thoi_gian_tao: NOW.toISOString(),
+      ma_chuyen: 10,
+      ma_tuyen: 1,
+      ten_tuyen: 'Sài Gòn - Đà Lạt',
+      tinh_di: 'TP. Hồ Chí Minh',
+      tinh_den: 'Lâm Đồng',
+      thoi_gian_xuat_ben: '2026-10-21T12:00:00.000Z',
+      danh_sach_ghe: ['A1', 'A2'],
+      so_ve: 2,
+      phuong_thuc_thanh_toan: 'VNPAY' as const,
+      trang_thai_thanh_toan: 'CHO_XU_LY' as const,
+    };
+    harness.repository.list = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [listItem], total: 1 })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            ...listItem,
+            trang_thai_don: 'DA_HUY',
+            trang_thai_thanh_toan: 'THAT_BAI',
+          },
+        ],
+        total: 1,
+      });
+
+    const result = await harness.service.list({ page: 1, limit: 20 }, STAFF_ACTOR);
+
+    expect(result.items[0]?.trang_thai_don).toBe('DA_HUY');
+    expect(harness.repository.cancelOrder).toHaveBeenCalledWith(order.ma_don_ve, expect.anything());
+    expect(harness.repository.list).toHaveBeenCalledTimes(2);
   });
 
   it('báo giá ghế kèm trạng thái đang giữ', async () => {

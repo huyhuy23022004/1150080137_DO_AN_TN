@@ -26,6 +26,7 @@ export interface Ticket {
   ma_chi_nhanh_ban: number | null;
   trang_thai_don: BookingStatus;
   thoi_gian_tao: string;
+  thoi_gian_het_han?: string | null;
   thoi_gian_xuat_ben: string;
   trang_thai_chuyen: TripStatus;
   ma_tai_xe: string;
@@ -77,6 +78,7 @@ export interface TicketOrderGroup {
   tinh_di: string;
   tinh_den: string;
   thoi_gian_xuat_ben: string;
+  thoi_gian_het_han: string | null;
   ma_chuyen: number;
   tickets: Ticket[];
   tong_tien: number;

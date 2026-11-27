@@ -11,6 +11,9 @@ export interface TripController {
   getPublicById: RequestHandler;
   getSeatMap: RequestHandler;
   list: RequestHandler;
+  listForSale: RequestHandler;
+  getSaleById: RequestHandler;
+  getSaleSeatMap: RequestHandler;
   listAssigned: RequestHandler;
   getManagedById: RequestHandler;
   create: RequestHandler;
@@ -121,6 +124,30 @@ export function createTripController(service: TripService): TripController {
       );
 
       sendSuccess(res, result.items, HTTP_STATUS.OK, result.meta);
+    }),
+
+    listForSale: asyncHandler(async (req, res) => {
+      const result = await service.searchForSale(
+        {
+          ma_tuyen: req.query.ma_tuyen,
+          ngay: typeof req.query.ngay === 'string' ? req.query.ngay : undefined,
+          page: req.query.page,
+          limit: req.query.limit,
+        },
+        req.scope,
+      );
+
+      sendSuccess(res, result.items, HTTP_STATUS.OK, result.meta);
+    }),
+
+    getSaleById: asyncHandler(async (req, res) => {
+      const trip = await service.getSaleById(parseId(req.params.id), req.scope);
+      sendSuccess(res, { chuyen_xe: trip });
+    }),
+
+    getSaleSeatMap: asyncHandler(async (req, res) => {
+      const seatMap = await service.getSaleSeatMap(parseId(req.params.id), req.scope);
+      sendSuccess(res, { so_do_ghe: seatMap });
     }),
 
     listAssigned: asyncHandler(async (req, res) => {

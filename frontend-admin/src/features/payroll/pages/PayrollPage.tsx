@@ -26,13 +26,13 @@ import {
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { payrollApi } from '@/api/endpoints/payroll';
+import { getApiErrorMessage } from '@/api/http';
 import { PageHeader } from '@/components/common/PageHeader';
 import { QueryErrorAlert } from '@/components/common/QueryErrorAlert';
 import { downloadBlob } from '@/lib/download';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { getRoleLabel, ROLES, type RoleName } from '@/lib/roles';
 import type {
-  CreatePayrollConfigInput,
   CreateShiftInput,
   PayrollConfigRecord,
   SalaryAdjustmentInput,
@@ -53,6 +53,7 @@ import {
   useShifts,
   useUpdateAttendance,
 } from '../hooks';
+import { buildPayrollConfigInput } from '../payroll-config';
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => ({
   value: index + 1,
@@ -182,24 +183,23 @@ export function PayrollPage() {
   async function handleCreateConfig(): Promise<void> {
     try {
       const values = await configForm.validateFields();
-      const input: CreatePayrollConfigInput = {
-        ma_vai_tro: values.scope === 'ROLE' ? (values.ma_vai_tro ?? null) : null,
-        ma_nguoi_dung: values.scope === 'USER' ? (values.ma_nguoi_dung ?? null) : null,
+      const input = buildPayrollConfigInput({
+        scope: values.scope,
+        ma_vai_tro: values.ma_vai_tro,
+        ma_nguoi_dung: values.ma_nguoi_dung,
         luong_co_ban: values.luong_co_ban,
         tien_luong_gio: values.tien_luong_gio,
         phu_cap_chuyen: values.phu_cap_chuyen,
         ty_le_hoa_hong: values.ty_le_hoa_hong,
         giam_tru_tncn: values.giam_tru_tncn,
         ngay_hieu_luc: values.ngay_hieu_luc.format('YYYY-MM-DD'),
-        ghi_chu: values.ghi_chu?.trim() || null,
-      };
+        ghi_chu: values.ghi_chu,
+      });
       await createConfig.mutateAsync(input);
       message.success('Đã thêm cấu hình lương');
       setConfigOpen(false);
     } catch (error) {
-      if (error instanceof Error) {
-        message.error(error.message);
-      }
+      message.error(getApiErrorMessage(error));
     }
   }
 

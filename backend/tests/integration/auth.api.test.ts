@@ -18,6 +18,7 @@ interface AuthResponseBody {
       so_dien_thoai: string;
       email: string | null;
       ma_chi_nhanh: number | null;
+      ten_chi_nhanh?: string | null;
       ten_vai_tro: string;
       trang_thai_tai_khoan: string;
       thoi_gian_tao: string;
@@ -174,6 +175,39 @@ describe('Auth API', () => {
       (meResponse.body as { data: { nguoi_dung: { so_dien_thoai: string } } }).data.nguoi_dung
         .so_dien_thoai,
     ).toBe('0901234567');
+  });
+
+  it('returns the branch name on login and profile for ticket staff', async () => {
+    const passwordHash = await context.passwordService.hash('MatKhau@123');
+    await context.repository.seedUser({
+      ho_va_ten: 'Nguyễn Lê Hồng Phong',
+      so_dien_thoai: '0901000005',
+      email: 'nhanvien.lehongphong@mikeybus.vn',
+      mat_khau_ma_hoa: passwordHash,
+      ten_vai_tro: ROLES.NHAN_VIEN_PHONG_VE,
+      ma_chi_nhanh: 2,
+      ten_chi_nhanh: 'VP Lê Hồng Phong',
+    });
+
+    const loginResponse = await login(app, { so_dien_thoai: '0901000005' });
+    const loginBody = authBody(loginResponse);
+
+    expect(loginResponse.status).toBe(200);
+    expect(loginBody.data.nguoi_dung.ma_chi_nhanh).toBe(2);
+    expect(loginBody.data.nguoi_dung.ten_chi_nhanh).toBe('VP Lê Hồng Phong');
+
+    const meResponse = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${loginBody.data.access_token}`);
+
+    expect(meResponse.status).toBe(200);
+    expect(
+      (
+        meResponse.body as {
+          data: { nguoi_dung: { ten_chi_nhanh: string | null } };
+        }
+      ).data.nguoi_dung.ten_chi_nhanh,
+    ).toBe('VP Lê Hồng Phong');
   });
 
   it('requires an access token for the profile endpoint', async () => {

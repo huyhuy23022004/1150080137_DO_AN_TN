@@ -1,4 +1,4 @@
-import type http from 'node:http';
+﻿import type http from 'node:http';
 import type { Server as SocketServer, Socket } from 'socket.io';
 import { Server } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
@@ -8,6 +8,8 @@ import { redis } from '../config/redis';
 import { logger } from '../config/logger';
 import { AppError } from '../common/errors/AppError';
 import { ERROR_CODES } from '../common/errors/error-codes';
+import { isBranchScopedRole, resolveBranchScope } from '../common/branch-scope';
+import type { RoleName } from '../common/constants';
 import type { TokenService } from '../modules/auth/token.service';
 import type { SeatLockService } from '../modules/seat-locks/seat-locks.service';
 import type { TripService } from '../modules/trips/trips.service';
@@ -48,7 +50,9 @@ interface SocketSession {
   holdTimestamps: number[];
   user: {
     ma_nguoi_dung: string;
-    ten_vai_tro: string;
+    ten_vai_tro: RoleName;
+    ma_chi_nhanh: number | null;
+    tinh_thanh_chi_nhanh: string | null;
   } | null;
 }
 
@@ -67,6 +71,9 @@ function emitHeld(io: SocketServer, event: SeatHeldRealtimeEvent): void {
     danh_sach_ghe: event.danh_sach_ghe,
     expires_at: event.expires_at,
     ttl_seconds: event.ttl_seconds,
+    extend_count: event.extend_count,
+    extensions_remaining: event.extensions_remaining,
+    can_extend: event.can_extend,
   });
 }
 
@@ -107,7 +114,7 @@ function toSocketError(error: unknown): SocketAckResponse {
   return {
     success: false,
     code: ERROR_CODES.INTERNAL_ERROR,
-    message: 'Đã xảy ra lỗi hệ thống, vui lòng thử lại sau',
+    message: 'ÄÃ£ xáº£y ra lá»—i há»‡ thá»‘ng, vui lÃ²ng thá»­ láº¡i sau',
   };
 }
 
@@ -166,6 +173,14 @@ function ensureSession(socket: Socket): SocketSession {
   return socket.data as unknown as SocketSession;
 }
 
+function socketTripScope(session: SocketSession) {
+  if (!session.user || !isBranchScopedRole(session.user.ten_vai_tro)) {
+    return { all: true, ma_chi_nhanh: null, tinh_thanh: null };
+  }
+
+  return resolveBranchScope(session.user);
+}
+
 export async function createRealtimeServer(
   server: http.Server,
   dependencies: RealtimeDependencies,
@@ -218,6 +233,8 @@ export async function createRealtimeServer(
       session.user = {
         ma_nguoi_dung: claims.sub,
         ten_vai_tro: claims.ten_vai_tro,
+        ma_chi_nhanh: claims.ma_chi_nhanh,
+        tinh_thanh_chi_nhanh: claims.tinh_thanh_chi_nhanh ?? null,
       };
       next();
     } catch {
@@ -233,11 +250,14 @@ export async function createRealtimeServer(
         const body = payload as { ma_chuyen?: unknown } | null;
         const tripId = parseTripId(body?.ma_chuyen);
         if (tripId === null) {
-          reply(ack, validationFailure('Mã chuyến không hợp lệ'));
+          reply(ack, validationFailure('MÃ£ chuyáº¿n khÃ´ng há»£p lá»‡'));
           return;
         }
 
-        const seatMap = await dependencies.tripService.getSeatMap(tripId);
+        const seatMap = await dependencies.tripService.getSaleSeatMap(
+          tripId,
+          socketTripScope(session),
+        );
         await socket.join(tripRoom(tripId));
         reply(ack, { success: true, data: { so_do_ghe: seatMap } });
       } catch (error) {
@@ -249,7 +269,7 @@ export async function createRealtimeServer(
       const body = payload as { ma_chuyen?: unknown } | null;
       const tripId = parseTripId(body?.ma_chuyen);
       if (tripId === null) {
-        reply(ack, validationFailure('Mã chuyến không hợp lệ'));
+        reply(ack, validationFailure('MÃ£ chuyáº¿n khÃ´ng há»£p lá»‡'));
         return;
       }
 
@@ -268,7 +288,7 @@ export async function createRealtimeServer(
           reply(ack, {
             success: false,
             code: ERROR_CODES.RATE_LIMITED,
-            message: 'Bạn thao tác giữ ghế quá nhanh, vui lòng thử lại sau',
+            message: 'Báº¡n thao tÃ¡c giá»¯ gháº¿ quÃ¡ nhanh, vui lÃ²ng thá»­ láº¡i sau',
           });
           return;
         }
@@ -283,12 +303,14 @@ export async function createRealtimeServer(
         const ownerRef = parseOwnerRef(body?.owner_ref);
 
         if (tripId === null || !seats || !ownerRef) {
-          reply(ack, validationFailure('Dữ liệu giữ ghế không hợp lệ'));
+          reply(ack, validationFailure('Dá»¯ liá»‡u giá»¯ gháº¿ khÃ´ng há»£p lá»‡'));
           return;
         }
 
         session.holdTimestamps.push(now);
         session.owner_ref = ownerRef;
+
+        await dependencies.tripService.assertSaleTripScope(tripId, socketTripScope(session));
 
         const result = await dependencies.seatLockService.hold({
           ma_chuyen: tripId,
@@ -304,6 +326,9 @@ export async function createRealtimeServer(
           owner_ref: result.owner_ref,
           expires_at: result.expires_at,
           ttl_seconds: result.ttl_seconds,
+          extend_count: result.extend_count,
+          extensions_remaining: result.extensions_remaining,
+          can_extend: result.can_extend,
         });
 
         reply(ack, { success: true, data: result });
@@ -319,11 +344,13 @@ export async function createRealtimeServer(
         const ownerRef = parseOwnerRef(body?.owner_ref);
 
         if (tripId === null || !ownerRef) {
-          reply(ack, validationFailure('Dữ liệu gia hạn giữ ghế không hợp lệ'));
+          reply(ack, validationFailure('Dá»¯ liá»‡u gia háº¡n giá»¯ gháº¿ khÃ´ng há»£p lá»‡'));
           return;
         }
 
         session.owner_ref = ownerRef;
+
+        await dependencies.tripService.assertSaleTripScope(tripId, socketTripScope(session));
 
         const result = await dependencies.seatLockService.extend({
           ma_chuyen: tripId,
@@ -336,6 +363,9 @@ export async function createRealtimeServer(
           owner_ref: result.owner_ref,
           expires_at: result.expires_at,
           ttl_seconds: result.ttl_seconds,
+          extend_count: result.extend_count,
+          extensions_remaining: result.extensions_remaining,
+          can_extend: result.can_extend,
         });
 
         reply(ack, { success: true, data: result });
@@ -360,6 +390,8 @@ export async function createRealtimeServer(
           reply(ack, validationFailure('Dữ liệu hủy giữ ghế không hợp lệ'));
           return;
         }
+
+        await dependencies.tripService.assertSaleTripScope(tripId, socketTripScope(session));
 
         const result = await dependencies.seatLockService.release({
           ma_chuyen: tripId,

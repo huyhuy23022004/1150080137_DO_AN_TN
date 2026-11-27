@@ -136,7 +136,7 @@ export const listBookingValidators: ValidationChain[] = [
     .toInt(),
   query('trang_thai_don')
     .optional()
-    .isIn(Object.values(DON_DAT_VE_STATUS))
+    .isIn([...Object.values(DON_DAT_VE_STATUS), 'DA_HOAN_TIEN', 'HOAN_MOT_PHAN'])
     .withMessage('Trạng thái đơn đặt vé không hợp lệ'),
   query('tu_ngay')
     .optional()

@@ -6,7 +6,7 @@ Tài liệu này áp dụng cho thư mục `mobile-app/` (Expo SDK 58, React Nat
 
 - Đã có JDK 21.
 - Chưa có `adb`, `ANDROID_HOME`/Android SDK và emulator.
-- Code Android đã export bundle thành công; `typecheck`, `lint`, `test` đều pass (59 test / 13 suite mobile).
+- Code Android đã export bundle thành công; `typecheck`, `lint`, `test` đều pass (81 test / 21 suite mobile).
 - Vì chưa có Android SDK/emulator nên chưa thể xác nhận chạy trực tiếp trên máy này.
 
 Có 2 cách chạy:

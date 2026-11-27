@@ -422,6 +422,7 @@ export class AuthService {
       so_dien_thoai: user.so_dien_thoai,
       email: user.email,
       ma_chi_nhanh: user.ma_chi_nhanh,
+      ten_chi_nhanh: user.ten_chi_nhanh ?? null,
       ten_vai_tro: user.ten_vai_tro,
       trang_thai_tai_khoan: user.trang_thai_tai_khoan,
       thoi_gian_tao: user.thoi_gian_tao,

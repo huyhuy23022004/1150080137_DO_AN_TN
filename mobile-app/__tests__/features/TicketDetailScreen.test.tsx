@@ -133,6 +133,9 @@ describe('TicketDetailScreen polling', () => {
     await flush();
 
     expect(view.getByText('Chưa lên xe')).toBeOnTheScreen();
+    expect(view.getByText('Mã vé: 3172 · Ghế A22')).toBeOnTheScreen();
+    expect(view.queryByText('token-3172')).not.toBeOnTheScreen();
+    expect(mockedGetQr).toHaveBeenCalledWith('3172');
     expect(mockedGetById).toHaveBeenCalledTimes(1);
 
     await act(async () => {

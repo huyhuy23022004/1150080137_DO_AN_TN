@@ -169,7 +169,7 @@ Quy ước chính:
 Quy tắc nghiệp vụ đáng chú ý:
 
 - Tuyến đường dùng dropdown tỉnh từ `/routes/provinces`; mọi tuyến phải có một đầu là `TP. Hồ Chí Minh`.
-- QLCN và NVPV bị backend giới hạn theo chi nhánh.
+- QLCN và NVPV bị backend giới hạn theo chi nhánh và tỉnh xuất phát của tuyến.
 - Chỉ ADMIN, QLCN, NVPV được xác nhận thanh toán tiền mặt.
 - Phòng vé giữ tối đa 5 ghế mỗi đơn; ghế được giữ qua Socket.IO và tự gia hạn khi còn chọn.
 - Thanh toán tiền mặt do nhân viên tạo đơn được ghi nhận đã thanh toán ngay.
@@ -211,7 +211,7 @@ Hiện có test cho:
 - `PayrollPage`: ca làm việc, cấu hình lương, tính lương, điều chỉnh, chi trả/khóa, xuất Excel.
 - `SeatDesigner` và `SeatMapPreview`: preset, thêm/xóa/để trống ghế, đổi VIP, chuyển tầng.
 
-Hiện có **42 test / 12 file**; typecheck, lint, Prettier, test và build đều pass.
+Hiện có **63 test / 22 file**; typecheck, lint, Prettier, test và build đều pass.
 
 ## 10. Tối ưu bundle
 

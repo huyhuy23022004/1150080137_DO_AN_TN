@@ -1,5 +1,5 @@
 ﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { counterApi } from '@/api/endpoints/counter';
 import { tripsApi } from '@/api/endpoints/trips';
 import { queryKeys } from '@/api/query-keys';
@@ -29,10 +29,9 @@ export function useCounterTrips(filters: CounterTripFilters) {
   return useQuery({
     queryKey: queryKeys.counter.trips(filters),
     queryFn: async (): Promise<Trip[]> => {
-      const result = await tripsApi.list({
-        trang_thai: 'SAP_CHAY',
+      const result = await tripsApi.listForSale({
         ...(filters.ma_tuyen ? { ma_tuyen: filters.ma_tuyen } : {}),
-        ...(filters.ngay ? { tu_ngay: filters.ngay, den_ngay: filters.ngay } : {}),
+        ...(filters.ngay ? { ngay: filters.ngay } : {}),
         page: 1,
         limit: 100,
       });
@@ -56,6 +55,8 @@ export function useCounterSeatMap(tripId: number | null, handlers: RealtimeHandl
   const [connected, setConnected] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const handlersRef = useRef(handlers);
+  const refreshVersionRef = useRef(0);
+  const queryClient = useQueryClient();
   handlersRef.current = handlers;
 
   const query = useQuery({
@@ -63,6 +64,28 @@ export function useCounterSeatMap(tripId: number | null, handlers: RealtimeHandl
     queryFn: () => counterApi.getSeatMap(tripId as number),
     enabled: Boolean(tripId),
   });
+
+  const refresh = useCallback(async (): Promise<CounterSeatMap | null> => {
+    if (!tripId) {
+      return null;
+    }
+
+    const version = refreshVersionRef.current + 1;
+    refreshVersionRef.current = version;
+
+    try {
+      const latest = await counterApi.getSeatMap(tripId);
+      if (version !== refreshVersionRef.current) {
+        return null;
+      }
+
+      queryClient.setQueryData(queryKeys.counter.seatMap(tripId), latest);
+      setLiveMap(latest);
+      return latest;
+    } catch {
+      return null;
+    }
+  }, [queryClient, tripId]);
 
   useEffect(() => {
     setLiveMap(query.data ?? null);
@@ -78,7 +101,11 @@ export function useCounterSeatMap(tripId: number | null, handlers: RealtimeHandl
     const client = connectSocket();
     let disposed = false;
 
-    function applyStatus(seats: string[], status: 'TRONG' | 'DANG_GIU' | 'DA_DAT'): void {
+    function applyStatus(
+      seats: string[],
+      status: 'TRONG' | 'DANG_GIU' | 'DA_DAT',
+      expiresAt: string | null = null,
+    ): void {
       const codes = new Set(seats);
       setLiveMap((previous) => {
         if (!previous || previous.ma_chuyen !== tripId) {
@@ -86,7 +113,13 @@ export function useCounterSeatMap(tripId: number | null, handlers: RealtimeHandl
         }
 
         const ghe = previous.ghe.map((seat) =>
-          codes.has(seat.ky_hieu_ghe) ? { ...seat, trang_thai: status } : seat,
+          codes.has(seat.ky_hieu_ghe)
+            ? {
+                ...seat,
+                trang_thai: status,
+                expires_at: status === 'DANG_GIU' ? (expiresAt ?? seat.expires_at) : null,
+              }
+            : seat,
         );
 
         return {
@@ -99,7 +132,7 @@ export function useCounterSeatMap(tripId: number | null, handlers: RealtimeHandl
 
     function handleHeld(payload: SeatHeldEvent): void {
       if (payload.ma_chuyen === tripId) {
-        applyStatus(payload.danh_sach_ghe, 'DANG_GIU');
+        applyStatus(payload.danh_sach_ghe, 'DANG_GIU', payload.expires_at);
       }
     }
 
@@ -124,9 +157,10 @@ export function useCounterSeatMap(tripId: number | null, handlers: RealtimeHandl
     function handleConnect(): void {
       setConnected(true);
       setConnectionError(null);
+      const version = refreshVersionRef.current;
       joinTrip(tripId as number)
         .then((map) => {
-          if (!disposed) {
+          if (!disposed && version === refreshVersionRef.current) {
             setLiveMap(map);
           }
         })
@@ -174,11 +208,34 @@ export function useCounterSeatMap(tripId: number | null, handlers: RealtimeHandl
     };
   }, [tripId]);
 
+  useEffect(() => {
+    const expirations = (liveMap?.ghe ?? [])
+      .filter((seat) => seat.trang_thai === 'DANG_GIU' && seat.expires_at)
+      .map((seat) => new Date(seat.expires_at as string).getTime())
+      .filter((value) => Number.isFinite(value));
+
+    if (expirations.length === 0) {
+      return undefined;
+    }
+
+    const nextExpiry = Math.min(...expirations);
+    const delay = Math.max(0, nextExpiry - Date.now()) + 250;
+    const timer = window.setTimeout(
+      () => {
+        void refresh();
+      },
+      Math.min(delay, 2_147_483_647),
+    );
+
+    return () => window.clearTimeout(timer);
+  }, [liveMap, refresh]);
+
   return {
     ...query,
     data: liveMap ?? query.data,
     connected,
     connectionError,
+    refresh,
   };
 }
 

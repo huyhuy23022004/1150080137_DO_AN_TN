@@ -19,6 +19,7 @@ export interface AccessTokenClaims extends JwtPayload {
   type: typeof TOKEN_TYPE.ACCESS;
   ten_vai_tro: RoleName;
   ma_chi_nhanh: number | null;
+  tinh_thanh_chi_nhanh?: string | null;
   ho_va_ten: string;
 }
 
@@ -65,6 +66,7 @@ export class TokenService {
         type: TOKEN_TYPE.ACCESS,
         ten_vai_tro: user.ten_vai_tro,
         ma_chi_nhanh: user.ma_chi_nhanh,
+        tinh_thanh_chi_nhanh: user.tinh_thanh_chi_nhanh ?? null,
         ho_va_ten: user.ho_va_ten,
       },
       this.settings.accessSecret,
@@ -111,7 +113,10 @@ export class TokenService {
       typeof payload.ho_va_ten !== 'string' ||
       typeof payload.ten_vai_tro !== 'string' ||
       !isRoleName(payload.ten_vai_tro) ||
-      (payload.ma_chi_nhanh !== null && typeof payload.ma_chi_nhanh !== 'number')
+      (payload.ma_chi_nhanh !== null && typeof payload.ma_chi_nhanh !== 'number') ||
+      (payload.tinh_thanh_chi_nhanh !== undefined &&
+        payload.tinh_thanh_chi_nhanh !== null &&
+        typeof payload.tinh_thanh_chi_nhanh !== 'string')
     ) {
       throw invalidToken();
     }

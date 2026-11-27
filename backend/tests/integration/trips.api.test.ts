@@ -22,6 +22,20 @@ const ADMIN: AuthUserRecord = {
   ten_vai_tro: 'QUAN_TRI_VIEN',
 };
 
+const TICKET_STAFF: AuthUserRecord = {
+  ma_nguoi_dung: '5',
+  ma_vai_tro: 3,
+  ma_chi_nhanh: 2,
+  tinh_thanh_chi_nhanh: 'TP. Hồ Chí Minh',
+  ho_va_ten: 'Nhân viên Lê Hồng Phong',
+  so_dien_thoai: '0901000005',
+  email: 'nhanvien.lehongphong@mikeybus.vn',
+  mat_khau_ma_hoa: 'hash',
+  trang_thai_tai_khoan: 'HOAT_DONG',
+  thoi_gian_tao: '2026-01-01T00:00:00.000Z',
+  ten_vai_tro: 'NHAN_VIEN_PHONG_VE',
+};
+
 const TRIP: TripRecord = {
   ma_chuyen: 10,
   ma_tuyen: 1,
@@ -61,6 +75,10 @@ function bearer(context: TestAuthContext): string {
   return `Bearer ${context.tokenService.signAccessToken(ADMIN)}`;
 }
 
+function bearerFor(context: TestAuthContext, user: AuthUserRecord): string {
+  return `Bearer ${context.tokenService.signAccessToken(user)}`;
+}
+
 function binaryParser(
   res: SuperAgentResponse,
   callback: (error: Error | null, body: Buffer) => void,
@@ -76,6 +94,9 @@ describe('Trips management API', () => {
   let service: {
     cancel: ReturnType<typeof vi.fn>;
     listForExport: ReturnType<typeof vi.fn>;
+    search: ReturnType<typeof vi.fn>;
+    searchForSale: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -84,8 +105,47 @@ describe('Trips management API', () => {
     service = {
       cancel: vi.fn(async () => TRIP),
       listForExport: vi.fn(async () => [TRIP]),
+      search: vi.fn(async () => ({
+        items: [{ ...TRIP, trang_thai: 'SAP_CHAY' }],
+        meta: { page: 1, limit: 100, total: 1, total_pages: 1 },
+      })),
+      searchForSale: vi.fn(async () => ({
+        items: [{ ...TRIP, trang_thai: 'SAP_CHAY' }],
+        meta: { page: 1, limit: 100, total: 1, total_pages: 1 },
+      })),
+      create: vi.fn(async () => TRIP),
     };
     app = buildApp(context, service as unknown as TripService);
+  });
+
+  it('lets ticket staff load sale trips but blocks admin trip creation', async () => {
+    const staffToken = bearerFor(context, TICKET_STAFF);
+
+    const listResponse = await request(app)
+      .get('/api/v1/admin/trips/for-sale?ma_tuyen=1&ngay=2026-11-27&page=1&limit=100')
+      .set('Authorization', staffToken);
+
+    expect(listResponse.status).toBe(200);
+    expect(listResponse.body.data).toHaveLength(1);
+    expect(service.searchForSale).toHaveBeenCalledWith(
+      expect.objectContaining({ ma_tuyen: '1', ngay: '2026-11-27' }),
+      expect.objectContaining({ all: false, tinh_thanh: 'TP. Hồ Chí Minh' }),
+    );
+
+    const createResponse = await request(app)
+      .post('/api/v1/admin/trips')
+      .set('Authorization', staffToken)
+      .send({
+        ma_tuyen: 1,
+        ma_xe: 1,
+        ma_tai_xe: '3',
+        thoi_gian_xuat_ben: '2026-11-27T16:30:00+07:00',
+        thoi_gian_den_du_kien: '2026-11-27T22:30:00+07:00',
+        gia_ve_co_ban: 320000,
+      });
+
+    expect(createResponse.status).toBe(403);
+    expect(service.create).not.toHaveBeenCalled();
   });
 
   it('cancels a trip with a reason', async () => {

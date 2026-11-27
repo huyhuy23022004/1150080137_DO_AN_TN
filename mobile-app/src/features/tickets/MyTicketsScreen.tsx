@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { bookingsApi } from '../../api/endpoints/bookings';
 import { paymentsApi } from '../../api/endpoints/payments';
@@ -45,11 +45,13 @@ export function MyTicketsScreen() {
   const [busyOrder, setBusyOrder] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (refresh = false) => {
-    if (refresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
+  const load = useCallback(async (refresh = false, silent = false) => {
+    if (!silent) {
+      if (refresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
     }
 
     setError(null);
@@ -60,8 +62,10 @@ export function MyTicketsScreen() {
     } catch (loadError) {
       setError(getErrorMessage(loadError));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!silent) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -74,6 +78,27 @@ export function MyTicketsScreen() {
   useAppResume(() => {
     void load(true);
   });
+
+  useEffect(() => {
+    const expirations = groups
+      .filter((group) => group.trang_thai_don === 'CHO_THANH_TOAN' && group.thoi_gian_het_han)
+      .map((group) => new Date(group.thoi_gian_het_han as string).getTime())
+      .filter((value) => Number.isFinite(value));
+
+    if (expirations.length === 0) {
+      return undefined;
+    }
+
+    const delay = Math.max(0, Math.min(...expirations) - Date.now()) + 500;
+    const timer = setTimeout(
+      () => {
+        void load(false, true);
+      },
+      Math.min(delay, 2_147_483_647),
+    );
+
+    return () => clearTimeout(timer);
+  }, [groups, load]);
 
   const filtered = useMemo(
     () => (filter === 'ALL' ? groups : groups.filter((group) => group.trang_thai_don === filter)),
@@ -203,6 +228,13 @@ export function MyTicketsScreen() {
                 ) : null}
               </View>
             </View>
+
+            {pending && group.thoi_gian_het_han ? (
+              <Text style={styles.expiryText}>
+                Hết hạn thanh toán: {formatTime(group.thoi_gian_het_han)} ·{' '}
+                {formatDate(group.thoi_gian_het_han)}
+              </Text>
+            ) : null}
 
             {group.ly_do_hoan ? (
               <View style={styles.reasonBox}>
@@ -368,6 +400,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: colors.muted,
+  },
+  expiryText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.warning,
+    marginTop: -spacing.sm,
   },
   amountBox: {
     alignItems: 'flex-end',

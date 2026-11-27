@@ -11,6 +11,17 @@ export type VehicleStatus = (typeof VEHICLE_STATUS)[keyof typeof VEHICLE_STATUS]
 
 export const VEHICLE_STATUSES: readonly VehicleStatus[] = Object.values(VEHICLE_STATUS);
 
+export const VEHICLE_TECHNICAL_STATUS = {
+  HOAT_DONG: 'HOAT_DONG',
+  BAO_DUONG: 'BAO_DUONG',
+} as const;
+
+export type VehicleTechnicalStatus =
+  (typeof VEHICLE_TECHNICAL_STATUS)[keyof typeof VEHICLE_TECHNICAL_STATUS];
+
+export const VEHICLE_TECHNICAL_STATUSES: readonly VehicleTechnicalStatus[] =
+  Object.values(VEHICLE_TECHNICAL_STATUS);
+
 export interface VehicleRecord {
   ma_xe: number;
   ma_loai_xe: number;
@@ -19,6 +30,10 @@ export interface VehicleRecord {
   bien_so_xe: string;
   hang_san_xuat: string | null;
   trang_thai: VehicleStatus;
+  trang_thai_hien_thi: VehicleStatus;
+  dang_chay: boolean;
+  ma_chuyen_dang_chay: number | null;
+  so_chuyen_sap_chay: number;
 }
 
 export interface VehicleListFilters {
@@ -32,14 +47,29 @@ export interface CreateVehicleInput {
   ma_loai_xe: number;
   bien_so_xe: string;
   hang_san_xuat: string | null;
-  trang_thai: VehicleStatus;
+  trang_thai: VehicleTechnicalStatus;
 }
 
 export type UpdateVehicleInput = CreateVehicleInput;
 
+export interface ActiveVehicleTrip {
+  ma_chuyen: number;
+}
+
+export interface UpcomingVehicleTrips {
+  total: number;
+  ma_chuyen: number[];
+}
+
 export interface VehicleRepositoryPort {
   list(filters: VehicleListFilters): Promise<{ items: VehicleRecord[]; total: number }>;
   findById(id: number, executor?: DbExecutor): Promise<VehicleRecord | null>;
+  findActiveTripByVehicle(id: number, executor?: DbExecutor): Promise<ActiveVehicleTrip | null>;
+  findUpcomingSapChayTrips(
+    id: number,
+    limit: number,
+    executor?: DbExecutor,
+  ): Promise<UpcomingVehicleTrips>;
   plateExists(plate: string, excludeId?: number): Promise<boolean>;
   vehicleTypeExists(id: number, executor?: DbExecutor): Promise<boolean>;
   create(input: CreateVehicleInput, executor?: DbExecutor): Promise<number>;

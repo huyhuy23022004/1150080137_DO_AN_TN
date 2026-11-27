@@ -1,6 +1,7 @@
 import type { PaginationMeta } from './api';
 
 export type OrderStatus = 'CHO_THANH_TOAN' | 'DA_THANH_TOAN' | 'DA_HUY';
+export type OrderStatusFilter = OrderStatus | 'DA_HOAN_TIEN' | 'HOAN_MOT_PHAN';
 export type PaymentMethod = 'TIEN_MAT' | 'VNPAY';
 export type PaymentStatus = 'CHO_XU_LY' | 'THANH_CONG' | 'THAT_BAI';
 
@@ -23,6 +24,8 @@ export interface BookingListItem {
   danh_sach_ghe: string[];
   so_ve: number;
   tong_tien: string;
+  so_tien_hoan?: string;
+  so_ve_hieu_luc?: number;
   trang_thai_don: OrderStatus;
   phuong_thuc_thanh_toan: PaymentMethod | null;
   trang_thai_thanh_toan: PaymentStatus | null;
@@ -85,7 +88,7 @@ export interface BookingListFilters {
   so_dien_thoai_khach?: string;
   ma_chuyen?: number;
   ma_chi_nhanh?: number;
-  trang_thai_don?: OrderStatus;
+  trang_thai_don?: OrderStatusFilter;
   tu_ngay?: string;
   den_ngay?: string;
   page: number;

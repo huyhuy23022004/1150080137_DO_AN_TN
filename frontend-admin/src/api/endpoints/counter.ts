@@ -11,13 +11,15 @@ import { http } from '../http';
 export const counterApi = {
   async getSeatMap(tripId: number): Promise<CounterSeatMap> {
     const response = await http.get<ApiEnvelope<{ so_do_ghe: CounterSeatMap }>>(
-      `/trips/${tripId}/seat-map`,
+      `/admin/trips/for-sale/${tripId}/seat-map`,
     );
     return response.data.data.so_do_ghe;
   },
 
   async getTrip(tripId: number): Promise<TripDetail> {
-    const response = await http.get<ApiEnvelope<{ chuyen_xe: TripDetail }>>(`/trips/${tripId}`);
+    const response = await http.get<ApiEnvelope<{ chuyen_xe: TripDetail }>>(
+      `/admin/trips/for-sale/${tripId}`,
+    );
     return response.data.data.chuyen_xe;
   },
 

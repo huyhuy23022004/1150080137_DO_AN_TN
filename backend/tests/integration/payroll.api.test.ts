@@ -197,4 +197,51 @@ describe('Payroll API', () => {
 
     expect(response.status).toBe(403);
   });
+
+  describe('POST /payroll/configs scope validation', () => {
+    const basePayload = {
+      luong_co_ban: 6000000,
+      tien_luong_gio: 36000,
+      phu_cap_chuyen: 150000,
+      ty_le_hoa_hong: 0.02,
+      giam_tru_tncn: 11000000,
+      ngay_hieu_luc: '2026-11-28',
+      ghi_chu: '',
+    };
+
+    it.each([
+      ['vai trò với ma_nguoi_dung null', { ma_vai_tro: 5, ma_nguoi_dung: null }],
+      ['nhân sự với ma_vai_tro null', { ma_vai_tro: null, ma_nguoi_dung: 3 }],
+    ])('chấp nhận %s', async (_label, scope) => {
+      const response = await request(app)
+        .post('/api/v1/payroll/configs')
+        .set('Authorization', bearer(context, ADMIN))
+        .send({ ...basePayload, ...scope });
+
+      expect(response.status).toBe(201);
+      expect(service.createConfig).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          ma_vai_tro: scope.ma_vai_tro ?? null,
+          ma_nguoi_dung: scope.ma_nguoi_dung === null ? null : String(scope.ma_nguoi_dung),
+          ghi_chu: '',
+        }),
+      );
+    });
+
+    it.each([
+      ['cả hai cùng null', { ma_vai_tro: null, ma_nguoi_dung: null }],
+      ['cả hai cùng có giá trị', { ma_vai_tro: 5, ma_nguoi_dung: 3 }],
+    ])('trả 422 khi %s', async (_label, scope) => {
+      const response = await request(app)
+        .post('/api/v1/payroll/configs')
+        .set('Authorization', bearer(context, ADMIN))
+        .send({ ...basePayload, ...scope });
+
+      expect(response.status).toBe(422);
+      expect(response.body.code).toBe('VALIDATION_ERROR');
+      expect(response.body.details?.[0]?.message).toContain('Phải chọn vai trò');
+      expect(service.createConfig).not.toHaveBeenCalled();
+    });
+  });
 });

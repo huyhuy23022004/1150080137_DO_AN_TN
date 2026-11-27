@@ -192,8 +192,8 @@ Ma trận quyền:
 Phân quyền dữ liệu:
 
 - ADMIN và DIEU_HANH xem toàn hệ thống.
-- QLCN và NVPV bị backend ép theo `ma_chi_nhanh`.
-- Danh sách đơn của QLCN/NVPV gồm đơn có `ma_chi_nhanh_ban` bằng chi nhánh mình và đơn online chưa gán chi nhánh (`NULL`).
+- QLCN và NVPV bị backend ép theo chi nhánh và tỉnh xuất phát của tuyến; đơn bán tại quầy còn phải khớp chi nhánh bán.
+- Danh sách đơn của QLCN/NVPV chỉ gồm đơn thuộc đúng tỉnh xuất phát của chi nhánh; đơn online `NULL` chỉ hiện khi cùng tỉnh và không lọt đơn tỉnh khác.
 - Không tin tham số chi nhánh do client gửi cho tài khoản cấp chi nhánh.
 
 ## 9. Quy ước dữ liệu
@@ -347,7 +347,7 @@ Phạm vi test hiện tại:
 - `PayrollPage`: ca làm việc, cấu hình lương, tính lương, điều chỉnh, chi trả/khóa, xuất Excel.
 - `SeatDesigner` và `SeatMapPreview`: preset, thêm/xóa/để trống ghế, đổi VIP, chuyển tầng.
 
-Hiện trạng: **42 test / 12 file**; typecheck, lint, Prettier, test và build đều pass.
+Hiện trạng: **63 test / 22 file**; typecheck, lint, Prettier, test và build đều pass.
 
 Tiêu chí hoàn thành:
 

@@ -8,17 +8,18 @@ import type {
   VehicleRecord,
   VehicleRepositoryPort,
   VehicleStatus,
+  VehicleTechnicalStatus,
 } from './vehicles.types';
-import { VEHICLE_STATUSES } from './vehicles.types';
+import { VEHICLE_STATUSES, VEHICLE_TECHNICAL_STATUSES } from './vehicles.types';
 
 function normalizePlate(value: string): string {
   return value.trim().toUpperCase();
 }
 
-function normalizeStatus(value: string | undefined): VehicleStatus {
-  const status = (value ?? 'HOAT_DONG') as VehicleStatus;
+function normalizeStatus(value: string | undefined): VehicleTechnicalStatus {
+  const status = (value ?? 'HOAT_DONG') as VehicleTechnicalStatus;
 
-  if (!VEHICLE_STATUSES.includes(status)) {
+  if (!VEHICLE_TECHNICAL_STATUSES.includes(status)) {
     throw new AppError(
       HTTP_STATUS.UNPROCESSABLE_ENTITY,
       ERROR_CODES.VALIDATION_ERROR,
@@ -122,6 +123,27 @@ export class VehicleService {
     await this.getById(id);
     const plate = normalizePlate(input.bien_so_xe);
     const status = normalizeStatus(input.trang_thai);
+
+    if (status === 'BAO_DUONG') {
+      const activeTrip = await this.repository.findActiveTripByVehicle(id);
+      if (activeTrip) {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.VEHICLE_IN_USE,
+          `Không thể chuyển xe sang Bảo dưỡng khi đang chạy chuyến #${activeTrip.ma_chuyen}`,
+        );
+      }
+
+      const upcoming = await this.repository.findUpcomingSapChayTrips(id, 5);
+      if (upcoming.total > 0) {
+        const codes = upcoming.ma_chuyen.map((maChuyen) => `#${maChuyen}`).join(', ');
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.VEHICLE_IN_USE,
+          `Xe đang được phân công cho ${upcoming.total} chuyến sắp chạy (${codes}). Vui lòng đổi sang xe khác hoặc hủy các chuyến này trước khi chuyển sang Bảo dưỡng.`,
+        );
+      }
+    }
 
     if (!(await this.repository.vehicleTypeExists(input.ma_loai_xe))) {
       throw new AppError(

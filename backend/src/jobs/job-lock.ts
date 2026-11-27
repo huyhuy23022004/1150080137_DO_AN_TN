@@ -4,6 +4,7 @@ import { jobLockKey } from '../utils/redis-keys';
 
 export interface JobLockPort {
   tryAcquire(name: string, ttlMs: number): Promise<boolean>;
+  release?(name: string): Promise<void>;
 }
 
 export class RedisJobLock implements JobLockPort {
@@ -16,6 +17,14 @@ export class RedisJobLock implements JobLockPort {
     } catch (error) {
       logger.warn({ err: error, job: name }, 'job_lock_unavailable_running_degraded');
       return true;
+    }
+  }
+
+  public async release(name: string): Promise<void> {
+    try {
+      await this.client.del(jobLockKey(name));
+    } catch (error) {
+      logger.warn({ err: error, job: name }, 'job_lock_release_failed');
     }
   }
 }

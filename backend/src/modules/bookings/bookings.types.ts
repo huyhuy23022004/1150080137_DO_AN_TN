@@ -7,6 +7,7 @@ export interface BookingActor {
   ho_va_ten: string;
   ten_vai_tro: RoleName;
   ma_chi_nhanh: number | null;
+  tinh_thanh_chi_nhanh?: string | null;
   trang_thai_tai_khoan?: AccountStatus;
 }
 
@@ -21,6 +22,7 @@ export interface BookingTripInfo {
   ma_tuyen: number;
   ma_loai_xe: number;
   gia_ve_co_ban: string;
+  tinh_di?: string | null;
   trang_thai: string;
   thoi_gian_xuat_ben: string;
 }
@@ -64,6 +66,7 @@ export interface BookingRecord {
   ma_chuyen: number | null;
   ma_tuyen?: number | null;
   ten_tuyen?: string | null;
+  tinh_di?: string | null;
   thoi_gian_khoi_hanh?: string | null;
   ten_diem_don?: string | null;
   ten_diem_tra?: string | null;
@@ -73,6 +76,7 @@ export interface BookingRecord {
   email_khach: string | null;
   ma_nhan_vien_ban: string | null;
   ma_chi_nhanh_ban: number | null;
+  tinh_thanh_chi_nhanh_ban?: string | null;
   ma_diem_don: number;
   ma_diem_tra: number;
   tong_tien: string;
@@ -193,9 +197,12 @@ export interface BookingListRecord {
   ma_nhan_vien_ban: string | null;
   ma_chi_nhanh_ban: number | null;
   ten_chi_nhanh: string | null;
+  tinh_thanh_chi_nhanh_ban?: string | null;
   ma_diem_don: number;
   ma_diem_tra: number;
   tong_tien: string;
+  so_tien_hoan?: string;
+  so_ve_hieu_luc?: number;
   trang_thai_don: string;
   thoi_gian_tao: string;
   ma_chuyen: number | null;
@@ -246,7 +253,7 @@ export interface BookingRepositoryPort {
   cancelOrder(id: string, executor: DbExecutor): Promise<void>;
   refundTickets(input: RefundTicketsInput, executor: DbExecutor): Promise<void>;
   confirmCashPayment(id: string, executor: DbExecutor): Promise<void>;
-  findExpiredOrders(cutoffUtc: string, limit: number): Promise<ExpiredBookingOrder[]>;
+  findExpiredOrders(timeoutMinutes: number, limit: number): Promise<ExpiredBookingOrder[]>;
 }
 
 export interface BookingIdempotencyStorePort {
@@ -261,8 +268,10 @@ export interface BookingListFilters {
   so_dien_thoai_khach: string | null;
   ma_chuyen: number | null;
   ma_chi_nhanh: number | null;
+  branch_province: string | null;
   include_unassigned_branch: boolean;
   trang_thai_don: string | null;
+  refund_filter?: 'FULL' | 'PARTIAL' | 'NONE' | null;
   start_utc: string | null;
   end_utc: string | null;
   pagination: Pagination;

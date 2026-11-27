@@ -24,6 +24,7 @@ export interface SeatLockMirrorEntry {
 export interface SeatLockMirrorPort {
   findActiveSeatCodes(tripId: number): Promise<Set<string>>;
   findActiveEntries(tripId: number): Promise<SeatLockMirrorEntry[]>;
+  findExpiredEntries(limit?: number): Promise<SeatLockMirrorEntry[]>;
   upsertMany(entries: SeatLockMirrorEntry[]): Promise<void>;
   deleteMany(tripId: number, seatCodes: string[]): Promise<void>;
   deleteExpired(): Promise<number>;
@@ -57,6 +58,15 @@ export interface SeatLockStorePort {
   removeFromSession(ownerRef: string, members: string[]): Promise<void>;
   getSessionMembers(ownerRef: string): Promise<string[]>;
   saveMeta(ownerRef: string, meta: string, ttlSeconds: number): Promise<void>;
+  resetExtension(ownerRef: string, tripId: number, ttlSeconds: number): Promise<void>;
+  getExtensionCount(ownerRef: string, tripId: number): Promise<number>;
+  tryIncrementExtension(
+    ownerRef: string,
+    tripId: number,
+    maxExtensions: number,
+    ttlSeconds: number,
+  ): Promise<{ allowed: boolean; count: number }>;
+  clearExtension(ownerRef: string, tripId: number): Promise<void>;
 }
 
 export interface HeldSeatResult {
@@ -65,6 +75,9 @@ export interface HeldSeatResult {
   owner_ref: string;
   expires_at: string;
   ttl_seconds: number;
+  extend_count: number;
+  extensions_remaining: number;
+  can_extend: boolean;
 }
 
 export interface HoldSeatRequest {

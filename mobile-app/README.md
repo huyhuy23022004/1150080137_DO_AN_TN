@@ -47,7 +47,7 @@ npm test
 npx expo-doctor
 ```
 
-Hiện có **59 test / 13 suite**; typecheck, lint, format check, test và export Android đều pass.
+Hiện có **81 test / 21 suite**; typecheck, lint, format check, test và export Android đều pass.
 
 ## Build và phát hành (EAS)
 

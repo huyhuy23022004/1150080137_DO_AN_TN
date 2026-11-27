@@ -16,6 +16,9 @@ export interface SeatHoldResult {
   owner_ref: string;
   expires_at: string;
   ttl_seconds: number;
+  extend_count: number;
+  extensions_remaining: number;
+  can_extend: boolean;
 }
 
 export interface SeatHeldEvent {
@@ -23,6 +26,9 @@ export interface SeatHeldEvent {
   danh_sach_ghe: string[];
   expires_at: string;
   ttl_seconds: number;
+  extend_count: number;
+  extensions_remaining: number;
+  can_extend: boolean;
 }
 
 export interface SeatReleasedEvent {

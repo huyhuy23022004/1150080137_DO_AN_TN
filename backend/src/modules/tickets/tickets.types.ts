@@ -32,6 +32,7 @@ export interface TicketRecord {
   ma_chi_nhanh_ban: number | null;
   trang_thai_don: string;
   thoi_gian_tao: string;
+  thoi_gian_het_han?: string | null;
   thoi_gian_xuat_ben: string;
   trang_thai_chuyen: string;
   ma_tai_xe: string;

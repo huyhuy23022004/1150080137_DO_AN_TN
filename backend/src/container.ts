@@ -101,7 +101,6 @@ export const seatLockService = new SeatLockService({
   mirror: seatLockMirrorRepository,
   catalog: tripRepository,
   ttlSeconds: config.seatLock.ttlSeconds,
-  maxExtendSeconds: config.seatLock.maxExtendSeconds,
   maxSeatsPerOrder: config.booking.maxSeatsPerOrder,
   tripBookingCloseMinutes: config.booking.tripBookingCloseMinutes,
   mirrorEnabled: config.seatLock.mirrorEnabled,
@@ -120,10 +119,16 @@ export const bookingService = new BookingService({
 });
 
 export const paymentRepository = new PaymentRepository();
-export const paymentService = new PaymentService({ repository: paymentRepository });
+export const paymentService = new PaymentService({
+  repository: paymentRepository,
+  bookingExpiry: bookingService,
+});
 
 export const ticketRepository = new TicketRepository();
-export const ticketService = new TicketService({ repository: ticketRepository });
+export const ticketService = new TicketService({
+  repository: ticketRepository,
+  expireOverdueOrders: () => bookingService.expirePendingOrders(50),
+});
 
 export const statisticsRepository = new StatisticsRepository();
 export const statisticsService = new StatisticsService({ repository: statisticsRepository });

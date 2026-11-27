@@ -48,7 +48,11 @@ export function ProfilePage() {
           <Descriptions.Item label="Số điện thoại">{user.so_dien_thoai}</Descriptions.Item>
           <Descriptions.Item label="Email">{user.email ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="Chi nhánh">
-            {user.ma_chi_nhanh ? `#${user.ma_chi_nhanh}` : 'Toàn hệ thống'}
+            {user.ma_chi_nhanh
+              ? user.ten_chi_nhanh?.trim()
+                ? `${user.ten_chi_nhanh.trim()} (#${user.ma_chi_nhanh})`
+                : `Chi nhánh #${user.ma_chi_nhanh}`
+              : 'Toàn hệ thống'}
           </Descriptions.Item>
           <Descriptions.Item label="Ngày tạo">
             {formatDateTime(user.thoi_gian_tao)}

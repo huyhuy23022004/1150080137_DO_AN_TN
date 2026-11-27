@@ -97,6 +97,7 @@ export interface TripDriverInfo {
 
 export interface TripSeatMapSeat extends SeatRecord {
   trang_thai: 'TRONG' | 'DANG_GIU' | 'DA_DAT';
+  expires_at: string | null;
 }
 
 export interface TripSeatMap {
@@ -114,6 +115,14 @@ export interface TripCancellationResult {
   ma_chuyen: number;
   danh_sach_ghe: string[];
   so_ve_da_thanh_toan: number;
+}
+
+export interface TripScheduleCandidate {
+  ma_chuyen: number;
+  tinh_di: string;
+  tinh_den: string;
+  thoi_gian_xuat_ben: string;
+  thoi_gian_den_du_kien: string;
 }
 
 export interface TripRepositoryPort {
@@ -137,14 +146,14 @@ export interface TripRepositoryPort {
     endUtc: string,
     excludeId: number | null,
     executor: DbExecutor,
-  ): Promise<number | null>;
+  ): Promise<TripScheduleCandidate[]>;
   findDriverConflict(
     driverId: string,
     startUtc: string,
     endUtc: string,
     excludeId: number | null,
     executor: DbExecutor,
-  ): Promise<number | null>;
+  ): Promise<TripScheduleCandidate[]>;
   create(input: CreateTripInput, executor: DbExecutor): Promise<number>;
   update(id: number, input: UpdateTripInput, executor: DbExecutor): Promise<void>;
   updateStatus(id: number, status: TripStatus): Promise<void>;

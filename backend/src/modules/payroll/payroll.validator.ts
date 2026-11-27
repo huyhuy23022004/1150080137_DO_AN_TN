@@ -57,7 +57,10 @@ export const createPayrollConfigValidators: ValidationChain[] = [
     .withMessage('Ghi chú tối đa 255 ký tự'),
   body().custom((_value, { req }) => {
     const data = req.body as { ma_vai_tro?: unknown; ma_nguoi_dung?: unknown };
-    if ((data.ma_vai_tro === undefined) === (data.ma_nguoi_dung === undefined)) {
+    const hasRole = data.ma_vai_tro !== null && data.ma_vai_tro !== undefined;
+    const hasUser = data.ma_nguoi_dung !== null && data.ma_nguoi_dung !== undefined;
+
+    if (hasRole === hasUser) {
       throw new Error('Phải chọn vai trò hoặc nhân sự cụ thể');
     }
 

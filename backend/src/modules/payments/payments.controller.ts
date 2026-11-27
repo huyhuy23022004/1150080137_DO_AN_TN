@@ -26,6 +26,7 @@ function toActor(req: Request): PaymentActor {
     ma_nguoi_dung: user.ma_nguoi_dung,
     ten_vai_tro: user.ten_vai_tro,
     ma_chi_nhanh: user.ma_chi_nhanh,
+    tinh_thanh_chi_nhanh: user.tinh_thanh_chi_nhanh,
   };
 }
 

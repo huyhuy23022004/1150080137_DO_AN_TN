@@ -13,6 +13,8 @@ export interface SeedUserInput {
   email?: string | null;
   mat_khau_ma_hoa: string;
   ten_vai_tro?: RoleName;
+  ma_chi_nhanh?: number | null;
+  ten_chi_nhanh?: string | null;
 }
 
 export class FakeAuthRepository implements AuthRepositoryPort {
@@ -129,7 +131,7 @@ export class FakeAuthRepository implements AuthRepositoryPort {
 
     const id = await this.createUser({
       ma_vai_tro: role.ma_vai_tro,
-      ma_chi_nhanh: null,
+      ma_chi_nhanh: input.ma_chi_nhanh ?? null,
       ho_va_ten: input.ho_va_ten,
       so_dien_thoai: input.so_dien_thoai,
       email: input.email ?? null,
@@ -139,6 +141,12 @@ export class FakeAuthRepository implements AuthRepositoryPort {
     const user = await this.findUserById(id);
     if (!user) {
       throw new Error('Seeded user not found');
+    }
+
+    if (input.ten_chi_nhanh !== undefined) {
+      const withBranch = { ...user, ten_chi_nhanh: input.ten_chi_nhanh };
+      this.users.set(id, withBranch);
+      return withBranch;
     }
 
     return user;

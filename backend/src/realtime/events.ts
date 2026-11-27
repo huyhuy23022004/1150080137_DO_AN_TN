@@ -6,6 +6,9 @@ export interface SeatHeldRealtimeEvent {
   owner_ref: string;
   expires_at: string;
   ttl_seconds: number;
+  extend_count: number;
+  extensions_remaining: number;
+  can_extend: boolean;
 }
 
 export interface SeatReleasedRealtimeEvent {

@@ -25,6 +25,7 @@ interface TripRow extends RowDataPacket {
   ma_tuyen: number;
   ma_loai_xe: number;
   gia_ve_co_ban: string;
+  tinh_di: string;
   trang_thai: string;
   thoi_gian_xuat_ben: string;
 }
@@ -55,6 +56,7 @@ interface OrderRow extends RowDataPacket {
   email_khach: string | null;
   ma_nhan_vien_ban: string | number | null;
   ma_chi_nhanh_ban: number | null;
+  tinh_thanh_chi_nhanh_ban?: string | null;
   ma_diem_don: number;
   ma_diem_tra: number;
   tong_tien: string;
@@ -98,8 +100,10 @@ interface CountRow extends RowDataPacket {
 
 interface OrderListRow extends OrderRow {
   ten_chi_nhanh: string | null;
+  tinh_thanh_chi_nhanh_ban: string | null;
   phuong_thuc_thanh_toan: string | null;
   trang_thai_thanh_toan: string | null;
+  so_ve_hieu_luc: string | number;
 }
 
 interface OrderTripRow extends RowDataPacket {
@@ -117,6 +121,7 @@ interface OrderTripDetailRow extends RowDataPacket {
   ma_chuyen: number;
   ma_tuyen: number;
   ten_tuyen: string;
+  tinh_di: string;
   thoi_gian_xuat_ben: string;
 }
 
@@ -128,6 +133,11 @@ interface StopNameRow extends RowDataPacket {
 const ORDER_COLUMNS = `
   \`ma_don_ve\`, \`ma_dinh_danh_don\`, \`ma_khach_hang\`, \`ho_ten_khach\`,
   \`so_dien_thoai_khach\`, \`email_khach\`, \`ma_nhan_vien_ban\`, \`ma_chi_nhanh_ban\`,
+  (
+    SELECT b.\`tinh_thanh\` FROM \`chi_nhanh\` b
+    WHERE b.\`ma_chi_nhanh\` = \`don_dat_ve\`.\`ma_chi_nhanh_ban\`
+    LIMIT 1
+  ) AS \`tinh_thanh_chi_nhanh_ban\`,
   \`ma_diem_don\`, \`ma_diem_tra\`, \`tong_tien\`, \`so_tien_hoan\`, \`ly_do_hoan\`,
   \`thoi_gian_hoan\`, \`nguoi_hoan\`, \`trang_thai_don\`, \`thoi_gian_tao\`
 `;
@@ -136,7 +146,12 @@ const ORDER_LIST_COLUMNS = `
   d.\`ma_don_ve\`, d.\`ma_dinh_danh_don\`, d.\`ma_khach_hang\`, d.\`ho_ten_khach\`,
   d.\`so_dien_thoai_khach\`, d.\`email_khach\`, d.\`ma_nhan_vien_ban\`,
   d.\`ma_chi_nhanh_ban\`, d.\`ma_diem_don\`, d.\`ma_diem_tra\`, d.\`tong_tien\`,
-  d.\`trang_thai_don\`, d.\`thoi_gian_tao\`, b.\`ten_chi_nhanh\`,
+  d.\`so_tien_hoan\`, d.\`trang_thai_don\`, d.\`thoi_gian_tao\`, b.\`ten_chi_nhanh\`,
+  b.\`tinh_thanh\` AS \`tinh_thanh_chi_nhanh_ban\`,
+  (
+    SELECT COUNT(*) FROM \`chi_tiet_ve\` ctv
+    WHERE ctv.\`ma_don_ve\` = d.\`ma_don_ve\` AND ctv.\`trang_thai_ve\` = 'HIEU_LUC'
+  ) AS \`so_ve_hieu_luc\`,
   (
     SELECT p.\`phuong_thuc\` FROM \`thanh_toan\` p
     WHERE p.\`ma_don_ve\` = d.\`ma_don_ve\`
@@ -155,6 +170,7 @@ function mapTrip(row: TripRow): BookingTripInfo {
     ma_tuyen: Number(row.ma_tuyen),
     ma_loai_xe: Number(row.ma_loai_xe),
     gia_ve_co_ban: String(row.gia_ve_co_ban),
+    tinh_di: String(row.tinh_di),
     trang_thai: String(row.trang_thai),
     thoi_gian_xuat_ben: toIsoUtc(row.thoi_gian_xuat_ben) ?? String(row.thoi_gian_xuat_ben),
   };
@@ -214,6 +230,7 @@ function mapOrder(
     ma_chuyen: tickets[0]?.ma_chuyen ?? null,
     ma_tuyen: trip ? Number(trip.ma_tuyen) : null,
     ten_tuyen: trip ? String(trip.ten_tuyen) : null,
+    tinh_di: trip ? String(trip.tinh_di) : null,
     thoi_gian_khoi_hanh: trip
       ? (toIsoUtc(trip.thoi_gian_xuat_ben) ?? String(trip.thoi_gian_xuat_ben))
       : null,
@@ -225,6 +242,10 @@ function mapOrder(
     email_khach: row.email_khach === null ? null : String(row.email_khach),
     ma_nhan_vien_ban: row.ma_nhan_vien_ban === null ? null : String(row.ma_nhan_vien_ban),
     ma_chi_nhanh_ban: row.ma_chi_nhanh_ban === null ? null : Number(row.ma_chi_nhanh_ban),
+    tinh_thanh_chi_nhanh_ban:
+      row.tinh_thanh_chi_nhanh_ban === null || row.tinh_thanh_chi_nhanh_ban === undefined
+        ? null
+        : String(row.tinh_thanh_chi_nhanh_ban),
     ma_diem_don: Number(row.ma_diem_don),
     ma_diem_tra: Number(row.ma_diem_tra),
     tong_tien: String(row.tong_tien),
@@ -262,9 +283,15 @@ function mapOrderList(
     ma_nhan_vien_ban: row.ma_nhan_vien_ban === null ? null : String(row.ma_nhan_vien_ban),
     ma_chi_nhanh_ban: row.ma_chi_nhanh_ban === null ? null : Number(row.ma_chi_nhanh_ban),
     ten_chi_nhanh: row.ten_chi_nhanh === null ? null : String(row.ten_chi_nhanh),
+    tinh_thanh_chi_nhanh_ban:
+      row.tinh_thanh_chi_nhanh_ban === null || row.tinh_thanh_chi_nhanh_ban === undefined
+        ? null
+        : String(row.tinh_thanh_chi_nhanh_ban),
     ma_diem_don: Number(row.ma_diem_don),
     ma_diem_tra: Number(row.ma_diem_tra),
     tong_tien: String(row.tong_tien),
+    so_tien_hoan: String(row.so_tien_hoan),
+    so_ve_hieu_luc: Number(row.so_ve_hieu_luc ?? 0),
     trang_thai_don: String(row.trang_thai_don),
     thoi_gian_tao: toIsoUtc(row.thoi_gian_tao) ?? String(row.thoi_gian_tao),
     ma_chuyen: trip ? Number(trip.ma_chuyen) : null,
@@ -326,6 +353,34 @@ export class BookingRepository implements BookingRepositoryPort {
       params.push(filters.trang_thai_don);
     }
 
+    if (filters.refund_filter === 'FULL') {
+      where.push(
+        `d.\`trang_thai_don\` = 'DA_HUY'
+         AND d.\`so_tien_hoan\` > 0
+         AND (d.\`so_tien_hoan\` >= d.\`tong_tien\` OR NOT EXISTS (
+           SELECT 1 FROM \`chi_tiet_ve\` ctr
+           WHERE ctr.\`ma_don_ve\` = d.\`ma_don_ve\` AND ctr.\`trang_thai_ve\` = 'HIEU_LUC'
+         ))`,
+      );
+    } else if (filters.refund_filter === 'PARTIAL') {
+      where.push(
+        `d.\`trang_thai_don\` = 'DA_THANH_TOAN'
+         AND d.\`so_tien_hoan\` > 0
+         AND d.\`so_tien_hoan\` < d.\`tong_tien\``,
+      );
+    } else if (filters.refund_filter === 'NONE') {
+      where.push(
+        `NOT (
+          d.\`trang_thai_don\` = 'DA_HUY'
+          AND d.\`so_tien_hoan\` > 0
+          AND (d.\`so_tien_hoan\` >= d.\`tong_tien\` OR NOT EXISTS (
+            SELECT 1 FROM \`chi_tiet_ve\` ctn
+            WHERE ctn.\`ma_don_ve\` = d.\`ma_don_ve\` AND ctn.\`trang_thai_ve\` = 'HIEU_LUC'
+          ))
+        )`,
+      );
+    }
+
     if (filters.ma_chi_nhanh !== null) {
       where.push(
         filters.include_unassigned_branch
@@ -333,6 +388,25 @@ export class BookingRepository implements BookingRepositoryPort {
           : 'd.`ma_chi_nhanh_ban` = ?',
       );
       params.push(filters.ma_chi_nhanh);
+    }
+
+    if (filters.branch_province) {
+      where.push(
+        `EXISTS (
+          SELECT 1 FROM \`chi_tiet_ve\` ctb
+          INNER JOIN \`chuyen_xe\` cb ON cb.\`ma_chuyen\` = ctb.\`ma_chuyen\`
+          INNER JOIN \`tuyen_duong\` tb ON tb.\`ma_tuyen\` = cb.\`ma_tuyen\`
+          WHERE ctb.\`ma_don_ve\` = d.\`ma_don_ve\` AND tb.\`tinh_di\` = ?
+        )`,
+      );
+      params.push(filters.branch_province);
+      where.push(
+        `(d.\`ma_chi_nhanh_ban\` IS NULL OR EXISTS (
+          SELECT 1 FROM \`chi_nhanh\` bs
+          WHERE bs.\`ma_chi_nhanh\` = d.\`ma_chi_nhanh_ban\` AND bs.\`tinh_thanh\` = ?
+        ))`,
+      );
+      params.push(filters.branch_province);
     }
 
     if (filters.start_utc) {
@@ -407,9 +481,10 @@ export class BookingRepository implements BookingRepositoryPort {
   ): Promise<BookingTripInfo | null> {
     const [rows] = await executor.execute<TripRow[]>(
       `SELECT c.\`ma_chuyen\`, c.\`ma_tuyen\`, x.\`ma_loai_xe\`,
-              c.\`gia_ve_co_ban\`, c.\`trang_thai\`, c.\`thoi_gian_xuat_ben\`
+              c.\`gia_ve_co_ban\`, t.\`tinh_di\`, c.\`trang_thai\`, c.\`thoi_gian_xuat_ben\`
        FROM \`chuyen_xe\` c
        INNER JOIN \`xe\` x ON x.\`ma_xe\` = c.\`ma_xe\`
+       INNER JOIN \`tuyen_duong\` t ON t.\`ma_tuyen\` = c.\`ma_tuyen\`
        WHERE c.\`ma_chuyen\` = ? LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
       [tripId],
     );
@@ -566,7 +641,8 @@ export class BookingRepository implements BookingRepositoryPort {
     );
 
     const [tripRows] = await executor.execute<OrderTripDetailRow[]>(
-      `SELECT ct.\`ma_chuyen\`, c.\`ma_tuyen\`, t.\`ten_tuyen\`, c.\`thoi_gian_xuat_ben\`
+      `SELECT ct.\`ma_chuyen\`, c.\`ma_tuyen\`, t.\`ten_tuyen\`, t.\`tinh_di\`,
+              c.\`thoi_gian_xuat_ben\`
        FROM \`chi_tiet_ve\` ct
        INNER JOIN \`chuyen_xe\` c ON c.\`ma_chuyen\` = ct.\`ma_chuyen\`
        INNER JOIN \`tuyen_duong\` t ON t.\`ma_tuyen\` = c.\`ma_tuyen\`
@@ -652,6 +728,13 @@ export class BookingRepository implements BookingRepositoryPort {
     );
 
     await executor.execute(
+      `UPDATE \`thanh_toan\`
+       SET \`trang_thai\` = 'THAT_BAI', \`thoi_gian_thanh_toan\` = NULL
+       WHERE \`ma_don_ve\` = ? AND \`trang_thai\` = 'CHO_XU_LY'`,
+      [id],
+    );
+
+    await executor.execute(
       `UPDATE \`don_dat_ve\` SET \`trang_thai_don\` = 'DA_HUY'
        WHERE \`ma_don_ve\` = ? AND \`trang_thai_don\` = 'CHO_THANH_TOAN'`,
       [id],
@@ -673,22 +756,29 @@ export class BookingRepository implements BookingRepositoryPort {
     );
   }
 
-  public async findExpiredOrders(cutoffUtc: string, limit: number): Promise<ExpiredBookingOrder[]> {
+  public async findExpiredOrders(
+    timeoutMinutes: number,
+    limit: number,
+  ): Promise<ExpiredBookingOrder[]> {
+    const safeLimit = Math.max(Math.trunc(limit), 1);
+    const safeTimeout = Math.max(Math.trunc(timeoutMinutes), 1);
     const [rows] = await pool.execute<ExpiredOrderRow[]>(
       `SELECT d.\`ma_don_ve\`, ct.\`ma_chuyen\`, ct.\`ky_hieu_ghe\`
        FROM \`don_dat_ve\` d
        INNER JOIN \`chi_tiet_ve\` ct ON ct.\`ma_don_ve\` = d.\`ma_don_ve\`
+       INNER JOIN (
+         SELECT \`ma_don_ve\`
+         FROM \`don_dat_ve\`
+         WHERE \`trang_thai_don\` = 'CHO_THANH_TOAN'
+           AND \`thoi_gian_tao\` < DATE_SUB(NOW(), INTERVAL ? MINUTE)
+         ORDER BY \`thoi_gian_tao\` ASC
+         LIMIT ${safeLimit}
+       ) expired ON expired.\`ma_don_ve\` = d.\`ma_don_ve\`
        WHERE d.\`trang_thai_don\` = 'CHO_THANH_TOAN'
-         AND d.\`thoi_gian_tao\` < ?
+         AND d.\`thoi_gian_tao\` < DATE_SUB(NOW(), INTERVAL ? MINUTE)
          AND ct.\`trang_thai_ve\` = 'HIEU_LUC'
-         AND d.\`ma_don_ve\` IN (
-           SELECT \`ma_don_ve\` FROM \`don_dat_ve\`
-           WHERE \`trang_thai_don\` = 'CHO_THANH_TOAN' AND \`thoi_gian_tao\` < ?
-           ORDER BY \`thoi_gian_tao\` ASC
-           LIMIT ${Math.max(Math.trunc(limit), 1)}
-         )
        ORDER BY d.\`thoi_gian_tao\` ASC`,
-      [cutoffUtc, cutoffUtc],
+      [safeTimeout, safeTimeout],
     );
 
     const grouped = new Map<string, ExpiredBookingOrder>();

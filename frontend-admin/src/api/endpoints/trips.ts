@@ -25,6 +25,27 @@ export const tripsApi = {
     };
   },
 
+  async listForSale(filters: {
+    ma_tuyen?: number;
+    ngay?: string;
+    page: number;
+    limit: number;
+  }): Promise<TripListResult> {
+    const response = await http.get<ApiEnvelope<Trip[]>>('/admin/trips/for-sale', {
+      params: filters,
+    });
+
+    return {
+      items: response.data.data,
+      meta: (response.data.meta ?? {
+        page: filters.page,
+        limit: filters.limit,
+        total: response.data.data.length,
+        total_pages: 1,
+      }) as TripListResult['meta'],
+    };
+  },
+
   async getById(id: number): Promise<TripDetail> {
     const response = await http.get<ApiEnvelope<{ chuyen_xe: TripDetail }>>(`/admin/trips/${id}`);
     return response.data.data.chuyen_xe;

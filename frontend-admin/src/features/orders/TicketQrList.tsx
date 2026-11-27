@@ -106,7 +106,7 @@ function TicketQrCard({
 
         <Space size={[8, 8]} wrap>
           <Button size="small" icon={<CopyOutlined />} onClick={() => void handleCopy()}>
-            Copy mã QR
+            Sao chép mã QR
           </Button>
           <Button
             size="small"

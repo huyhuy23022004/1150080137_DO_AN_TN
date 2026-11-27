@@ -23,6 +23,7 @@ const BRANCH_ACTOR: BookingActor = {
   ho_va_ten: 'Nhân viên phòng vé',
   ten_vai_tro: 'NHAN_VIEN_PHONG_VE',
   ma_chi_nhanh: 1,
+  tinh_thanh_chi_nhanh: 'TP. Hồ Chí Minh',
 };
 
 const CUSTOMER_ACTOR: BookingActor = {
@@ -42,6 +43,7 @@ const LIST_ITEM: BookingListRecord = {
   ma_nhan_vien_ban: null,
   ma_chi_nhanh_ban: 1,
   ten_chi_nhanh: 'Chi nhánh Sài Gòn',
+  tinh_thanh_chi_nhanh_ban: 'TP. Hồ Chí Minh',
   ma_diem_don: 1,
   ma_diem_tra: 2,
   tong_tien: '320000.00',
@@ -50,7 +52,7 @@ const LIST_ITEM: BookingListRecord = {
   ma_chuyen: 10,
   ma_tuyen: 1,
   ten_tuyen: 'Sài Gòn - Đà Lạt',
-  tinh_di: 'TP.HCM',
+  tinh_di: 'TP. Hồ Chí Minh',
   tinh_den: 'Lâm Đồng',
   thoi_gian_xuat_ben: '2026-10-22T01:00:00.000Z',
   danh_sach_ghe: ['A1'],
@@ -70,6 +72,8 @@ function buildOrder(overrides: Partial<BookingRecord> = {}): BookingRecord {
     email_khach: null,
     ma_nhan_vien_ban: null,
     ma_chi_nhanh_ban: 1,
+    tinh_thanh_chi_nhanh_ban: 'TP. Hồ Chí Minh',
+    tinh_di: 'TP. Hồ Chí Minh',
     ma_diem_don: 1,
     ma_diem_tra: 2,
     tong_tien: '320000.00',
@@ -88,7 +92,10 @@ function buildOrder(overrides: Partial<BookingRecord> = {}): BookingRecord {
 function createHarness() {
   const repository = {
     list: vi.fn(async () => ({ items: [] as BookingListRecord[], total: 0 })),
+    findOrderById: vi.fn(async () => buildOrder()),
     findOrderByIdentifier: vi.fn(async () => null as BookingRecord | null),
+    lockOrder: vi.fn(async () => buildOrder()),
+    cancelOrder: vi.fn(async () => undefined),
   } as unknown as BookingRepositoryPort;
 
   const service = new BookingService({
@@ -125,6 +132,7 @@ describe('BookingService list và tra cứu theo mã', () => {
     expect(repository.list).toHaveBeenCalledWith(
       expect.objectContaining({
         ma_chi_nhanh: 1,
+        branch_province: 'TP. Hồ Chí Minh',
         include_unassigned_branch: true,
         trang_thai_don: 'CHO_THANH_TOAN',
         pagination: { page: 2, limit: 10, offset: 10 },
@@ -204,6 +212,53 @@ describe('BookingService list và tra cứu theo mã', () => {
 
     await expect(service.getByCode('MIKEY261021000123', BRANCH_ACTOR)).rejects.toMatchObject({
       code: ERROR_CODES.FORBIDDEN,
+    });
+  });
+
+  it('chặn nhân viên HCM truy cập đơn tuyến xuất phát từ Lâm Đồng', async () => {
+    const { service, repository } = createHarness();
+    vi.mocked(repository.findOrderById).mockResolvedValue(
+      buildOrder({
+        ma_chi_nhanh_ban: null,
+        tinh_thanh_chi_nhanh_ban: null,
+        tinh_di: 'Lâm Đồng',
+      }),
+    );
+
+    await expect(service.getById('100', BRANCH_ACTOR)).rejects.toMatchObject({
+      code: ERROR_CODES.FORBIDDEN,
+    });
+  });
+
+  it('chặn thao tác hủy đơn tuyến ngoài chi nhánh', async () => {
+    const { service, repository } = createHarness();
+    vi.mocked(repository.lockOrder).mockResolvedValue(
+      buildOrder({
+        ma_chi_nhanh_ban: null,
+        tinh_thanh_chi_nhanh_ban: null,
+        tinh_di: 'Lâm Đồng',
+      }),
+    );
+
+    await expect(service.cancel('100', BRANCH_ACTOR)).rejects.toMatchObject({
+      code: ERROR_CODES.FORBIDDEN,
+    });
+    expect(repository.cancelOrder).not.toHaveBeenCalled();
+  });
+
+  it('cho phép quản trị viên xem đơn của mọi chi nhánh', async () => {
+    const { service, repository } = createHarness();
+    vi.mocked(repository.findOrderById).mockResolvedValue(
+      buildOrder({
+        ma_chi_nhanh_ban: 2,
+        tinh_thanh_chi_nhanh_ban: 'Lâm Đồng',
+        tinh_di: 'Lâm Đồng',
+      }),
+    );
+
+    await expect(service.getById('100', ADMIN_ACTOR)).resolves.toMatchObject({
+      ma_don_ve: '100',
+      tinh_di: 'Lâm Đồng',
     });
   });
 });

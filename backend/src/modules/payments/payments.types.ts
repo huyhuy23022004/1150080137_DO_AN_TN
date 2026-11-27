@@ -5,6 +5,7 @@ export interface PaymentActor {
   ma_nguoi_dung: string;
   ten_vai_tro: RoleName;
   ma_chi_nhanh: number | null;
+  tinh_thanh_chi_nhanh?: string | null;
 }
 
 export interface PaymentOrderRecord {
@@ -12,6 +13,8 @@ export interface PaymentOrderRecord {
   ma_dinh_danh_don: string;
   ma_khach_hang: string | null;
   ma_chi_nhanh_ban: number | null;
+  tinh_thanh_chi_nhanh_ban?: string | null;
+  tinh_di?: string | null;
   trang_thai_don: string;
   tong_tien: string;
   thoi_gian_tao: string;
@@ -52,7 +55,7 @@ export interface PaymentRepositoryPort {
   findOrderSeats(
     orderId: string,
     executor?: DbExecutor,
-  ): Promise<{ ma_chuyen: number | null; danh_sach_ghe: string[] }>;
+  ): Promise<{ ma_chuyen: number | null; danh_sach_ghe: string[]; tinh_di: string | null }>;
 }
 
 export interface VnpayCreateUrlResult {

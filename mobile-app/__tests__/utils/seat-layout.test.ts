@@ -16,6 +16,7 @@ function seat(
     cot,
     loai_cho: 'THUONG',
     trang_thai: 'TRONG',
+    expires_at: null,
   };
 }
 

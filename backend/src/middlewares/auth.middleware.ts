@@ -37,6 +37,7 @@ export function createAuthMiddleware(tokenService: TokenService): RequestHandler
         ho_va_ten: claims.ho_va_ten,
         ten_vai_tro: claims.ten_vai_tro,
         ma_chi_nhanh: claims.ma_chi_nhanh,
+        tinh_thanh_chi_nhanh: claims.tinh_thanh_chi_nhanh ?? null,
       };
 
       next();

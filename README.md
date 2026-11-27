@@ -115,11 +115,12 @@ Chỉ dùng tài khoản demo cho môi trường local; đổi mật khẩu và 
 - Xuất Excel báo cáo, danh sách chuyến và bảng lương.
 - Ca làm việc, cấu hình lương, tính lương, điều chỉnh, chi trả/khóa bảng lương.
 - Quên/đặt lại mật khẩu bằng OTP 6 số qua email cho Mobile và Web Admin.
-- RBAC 6 vai trò, phân quyền theo chi nhánh, refresh token rotation.
+- RBAC 6 vai trò, phân quyền đa chi nhánh theo tỉnh xuất phát/chi nhánh bán, refresh token rotation.
+- Đồng bộ trạng thái vận hành Đội xe với chuyến đang chạy/sắp chạy; chặn bảo dưỡng khi còn chuyến.
 
 ## Cơ sở dữ liệu
 
-- 17 bảng nghiệp vụ.
+- 18 bảng nghiệp vụ.
 - Migration: `backend/database/migrations/001_init.sql` → `006_password_reset_otp.sql`.
 - Seed: `backend/database/seeds/001_base_data.sql`.
 - Chạy lại: `npm run db:migrate`, `npm run db:seed` hoặc `npm run db:setup`.
@@ -148,7 +149,7 @@ npm test
 npx expo-doctor
 ```
 
-Hiện trạng: backend **190 test / 31 file**, frontend-admin **42 test / 12 file**, mobile **59 test / 13 suite**.
+Hiện trạng: backend **255 test / 37 file**, frontend-admin **63 test / 22 file**, mobile **81 test / 21 suite**.
 
 ## Lưu ý cấu hình
 

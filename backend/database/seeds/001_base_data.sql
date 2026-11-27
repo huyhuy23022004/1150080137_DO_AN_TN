@@ -164,3 +164,103 @@ WHERE NOT EXISTS (
     SELECT 1 FROM `diem_dung` d
     WHERE d.`ma_tuyen` = @route_nha_trang AND d.`ten_diem_dung` = stop.`ten_diem_dung`
 );
+
+INSERT INTO `tuyen_duong`
+(`ten_tuyen`, `tinh_di`, `tinh_den`, `khoang_cach_km`, `thoi_gian_chay_du_kien`)
+SELECT 'Lâm Đồng - TP. Hồ Chí Minh', 'Lâm Đồng', 'TP. Hồ Chí Minh', 305.00, 390
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tuyen_duong` WHERE `ten_tuyen` = 'Lâm Đồng - TP. Hồ Chí Minh'
+);
+
+INSERT INTO `tuyen_duong`
+(`ten_tuyen`, `tinh_di`, `tinh_den`, `khoang_cach_km`, `thoi_gian_chay_du_kien`)
+SELECT 'Cần Thơ - TP. Hồ Chí Minh', 'Cần Thơ', 'TP. Hồ Chí Minh', 170.00, 210
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tuyen_duong` WHERE `ten_tuyen` = 'Cần Thơ - TP. Hồ Chí Minh'
+);
+
+INSERT INTO `tuyen_duong`
+(`ten_tuyen`, `tinh_di`, `tinh_den`, `khoang_cach_km`, `thoi_gian_chay_du_kien`)
+SELECT 'Bà Rịa - Vũng Tàu - TP. Hồ Chí Minh', 'Bà Rịa - Vũng Tàu', 'TP. Hồ Chí Minh', 100.00, 150
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tuyen_duong` WHERE `ten_tuyen` = 'Bà Rịa - Vũng Tàu - TP. Hồ Chí Minh'
+);
+
+INSERT INTO `tuyen_duong`
+(`ten_tuyen`, `tinh_di`, `tinh_den`, `khoang_cach_km`, `thoi_gian_chay_du_kien`)
+SELECT 'Khánh Hòa - TP. Hồ Chí Minh', 'Khánh Hòa', 'TP. Hồ Chí Minh', 440.00, 480
+WHERE NOT EXISTS (
+    SELECT 1 FROM `tuyen_duong` WHERE `ten_tuyen` = 'Khánh Hòa - TP. Hồ Chí Minh'
+);
+
+SET @route_return_lam_dong := (
+    SELECT `ma_tuyen` FROM `tuyen_duong` WHERE `ten_tuyen` = 'Lâm Đồng - TP. Hồ Chí Minh' LIMIT 1
+);
+SET @route_forward_lam_dong := (
+    SELECT `ma_tuyen` FROM `tuyen_duong` WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Lâm Đồng (Đà Lạt)' LIMIT 1
+);
+
+INSERT INTO `diem_dung` (`ma_tuyen`, `ten_diem_dung`, `dia_chi`, `loai_diem`, `thu_tu_dung`)
+SELECT @route_return_lam_dong, d.`ten_diem_dung`, d.`dia_chi`,
+       CASE d.`loai_diem` WHEN 'DON' THEN 'TRA' WHEN 'TRA' THEN 'DON' ELSE d.`loai_diem` END,
+       (SELECT COALESCE(MAX(x.`thu_tu_dung`), 0) + 1 FROM `diem_dung` x WHERE x.`ma_tuyen` = @route_forward_lam_dong) - d.`thu_tu_dung`
+FROM `diem_dung` d
+WHERE d.`ma_tuyen` = @route_forward_lam_dong
+  AND NOT EXISTS (
+      SELECT 1 FROM `diem_dung` r
+      WHERE r.`ma_tuyen` = @route_return_lam_dong AND r.`ten_diem_dung` = d.`ten_diem_dung`
+  );
+
+SET @route_return_can_tho := (
+    SELECT `ma_tuyen` FROM `tuyen_duong` WHERE `ten_tuyen` = 'Cần Thơ - TP. Hồ Chí Minh' LIMIT 1
+);
+SET @route_forward_can_tho := (
+    SELECT `ma_tuyen` FROM `tuyen_duong` WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Cần Thơ' LIMIT 1
+);
+
+INSERT INTO `diem_dung` (`ma_tuyen`, `ten_diem_dung`, `dia_chi`, `loai_diem`, `thu_tu_dung`)
+SELECT @route_return_can_tho, d.`ten_diem_dung`, d.`dia_chi`,
+       CASE d.`loai_diem` WHEN 'DON' THEN 'TRA' WHEN 'TRA' THEN 'DON' ELSE d.`loai_diem` END,
+       (SELECT COALESCE(MAX(x.`thu_tu_dung`), 0) + 1 FROM `diem_dung` x WHERE x.`ma_tuyen` = @route_forward_can_tho) - d.`thu_tu_dung`
+FROM `diem_dung` d
+WHERE d.`ma_tuyen` = @route_forward_can_tho
+  AND NOT EXISTS (
+      SELECT 1 FROM `diem_dung` r
+      WHERE r.`ma_tuyen` = @route_return_can_tho AND r.`ten_diem_dung` = d.`ten_diem_dung`
+  );
+
+SET @route_return_vung_tau := (
+    SELECT `ma_tuyen` FROM `tuyen_duong` WHERE `ten_tuyen` = 'Bà Rịa - Vũng Tàu - TP. Hồ Chí Minh' LIMIT 1
+);
+SET @route_forward_vung_tau := (
+    SELECT `ma_tuyen` FROM `tuyen_duong` WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Bà Rịa - Vũng Tàu' LIMIT 1
+);
+
+INSERT INTO `diem_dung` (`ma_tuyen`, `ten_diem_dung`, `dia_chi`, `loai_diem`, `thu_tu_dung`)
+SELECT @route_return_vung_tau, d.`ten_diem_dung`, d.`dia_chi`,
+       CASE d.`loai_diem` WHEN 'DON' THEN 'TRA' WHEN 'TRA' THEN 'DON' ELSE d.`loai_diem` END,
+       (SELECT COALESCE(MAX(x.`thu_tu_dung`), 0) + 1 FROM `diem_dung` x WHERE x.`ma_tuyen` = @route_forward_vung_tau) - d.`thu_tu_dung`
+FROM `diem_dung` d
+WHERE d.`ma_tuyen` = @route_forward_vung_tau
+  AND NOT EXISTS (
+      SELECT 1 FROM `diem_dung` r
+      WHERE r.`ma_tuyen` = @route_return_vung_tau AND r.`ten_diem_dung` = d.`ten_diem_dung`
+  );
+
+SET @route_return_khanh_hoa := (
+    SELECT `ma_tuyen` FROM `tuyen_duong` WHERE `ten_tuyen` = 'Khánh Hòa - TP. Hồ Chí Minh' LIMIT 1
+);
+SET @route_forward_khanh_hoa := (
+    SELECT `ma_tuyen` FROM `tuyen_duong` WHERE `ten_tuyen` = 'TP. Hồ Chí Minh - Khánh Hòa (Nha Trang)' LIMIT 1
+);
+
+INSERT INTO `diem_dung` (`ma_tuyen`, `ten_diem_dung`, `dia_chi`, `loai_diem`, `thu_tu_dung`)
+SELECT @route_return_khanh_hoa, d.`ten_diem_dung`, d.`dia_chi`,
+       CASE d.`loai_diem` WHEN 'DON' THEN 'TRA' WHEN 'TRA' THEN 'DON' ELSE d.`loai_diem` END,
+       (SELECT COALESCE(MAX(x.`thu_tu_dung`), 0) + 1 FROM `diem_dung` x WHERE x.`ma_tuyen` = @route_forward_khanh_hoa) - d.`thu_tu_dung`
+FROM `diem_dung` d
+WHERE d.`ma_tuyen` = @route_forward_khanh_hoa
+  AND NOT EXISTS (
+      SELECT 1 FROM `diem_dung` r
+      WHERE r.`ma_tuyen` = @route_return_khanh_hoa AND r.`ten_diem_dung` = d.`ten_diem_dung`
+  );

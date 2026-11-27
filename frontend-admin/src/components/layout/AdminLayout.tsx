@@ -6,7 +6,7 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { App, Avatar, Button, Dropdown, Layout, Menu, Tag, type MenuProps } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { getRoleLabel } from '@/lib/roles';
@@ -19,9 +19,19 @@ export function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
+  const refreshProfile = useAuthStore((state) => state.refreshProfile);
   const logout = useAuthStore((state) => state.logout);
   const logoutAll = useAuthStore((state) => state.logoutAll);
   const [collapsed, setCollapsed] = useState(false);
+  const userId = user?.ma_nguoi_dung;
+
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+
+    void refreshProfile().catch(() => undefined);
+  }, [refreshProfile, userId]);
 
   if (!user) {
     return null;
@@ -92,7 +102,9 @@ export function AdminLayout() {
   }
 
   const avatarText = user.ho_va_ten.trim().charAt(0).toUpperCase() || 'U';
-  const branchLabel = user.ma_chi_nhanh ? `Chi nhánh #${user.ma_chi_nhanh}` : 'Toàn hệ thống';
+  const branchLabel = user.ma_chi_nhanh
+    ? user.ten_chi_nhanh?.trim() || `Chi nhánh #${user.ma_chi_nhanh}`
+    : 'Toàn hệ thống';
 
   return (
     <Layout>

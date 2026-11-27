@@ -20,9 +20,10 @@ import { QueryErrorAlert } from '@/components/common/QueryErrorAlert';
 import { TableToolbar } from '@/components/common/TableToolbar';
 import { VehicleStatusTag } from '@/components/common/StatusTag';
 import { useAuthStore } from '@/features/auth/auth.store';
+import { normalizeApiError } from '@/api/http';
 import { canManageVehicles } from '@/lib/roles';
 import { formatNumber } from '@/lib/format';
-import type { Vehicle, VehicleInput, VehicleStatus } from '@/types/vehicle';
+import type { Vehicle, VehicleInput, VehicleStatus, VehicleTechnicalStatus } from '@/types/vehicle';
 import { useVehicleTypeOptions } from '@/features/vehicle-types/hooks';
 import { useCreateVehicle, useDeleteVehicle, useUpdateVehicle, useVehicles } from '../hooks';
 
@@ -35,13 +36,18 @@ interface VehicleFormValues {
   ma_loai_xe: number;
   bien_so_xe: string;
   hang_san_xuat?: string;
-  trang_thai: VehicleStatus;
+  trang_thai: VehicleTechnicalStatus;
 }
 
-const STATUS_OPTIONS: Array<{ value: VehicleStatus; label: string }> = [
+const FILTER_STATUS_OPTIONS: Array<{ value: VehicleStatus; label: string }> = [
+  { value: 'HOAT_DONG', label: 'Hoạt động' },
+  { value: 'DANG_CHAY', label: 'Đang chạy' },
+  { value: 'BAO_DUONG', label: 'Bảo dưỡng' },
+];
+
+const FORM_STATUS_OPTIONS: Array<{ value: VehicleTechnicalStatus; label: string }> = [
   { value: 'HOAT_DONG', label: 'Hoạt động' },
   { value: 'BAO_DUONG', label: 'Bảo dưỡng' },
-  { value: 'DANG_CHAY', label: 'Đang chạy' },
 ];
 
 export function VehiclesPage() {
@@ -94,7 +100,7 @@ export function VehiclesPage() {
       ma_loai_xe: record.ma_loai_xe,
       bien_so_xe: record.bien_so_xe,
       hang_san_xuat: record.hang_san_xuat ?? undefined,
-      trang_thai: record.trang_thai,
+      trang_thai: record.trang_thai === 'DANG_CHAY' ? 'HOAT_DONG' : record.trang_thai,
     });
     setOpen(true);
   }
@@ -119,9 +125,7 @@ export function VehiclesPage() {
 
       setOpen(false);
     } catch (error) {
-      if (error instanceof Error) {
-        message.error(error.message);
-      }
+      message.error(normalizeApiError(error).message);
     }
   }
 
@@ -166,8 +170,17 @@ export function VehiclesPage() {
       title: 'Trạng thái',
       dataIndex: 'trang_thai',
       key: 'trang_thai',
-      width: 140,
-      render: (value: VehicleStatus) => <VehicleStatusTag status={value} />,
+      width: 160,
+      render: (_value: VehicleStatus, record) => (
+        <Space direction="vertical" size={0}>
+          <VehicleStatusTag status={record.trang_thai_hien_thi} />
+          {record.dang_chay && record.ma_chuyen_dang_chay ? (
+            <Typography.Text type="secondary" className="table-subtext">
+              Chuyến #{record.ma_chuyen_dang_chay}
+            </Typography.Text>
+          ) : null}
+        </Space>
+      ),
     },
     ...(canWrite
       ? [
@@ -259,7 +272,7 @@ export function VehiclesPage() {
                 placeholder="Trạng thái"
                 style={{ width: 160 }}
                 value={statusFilter}
-                options={STATUS_OPTIONS}
+                options={FILTER_STATUS_OPTIONS}
                 onChange={(value) => {
                   setStatusFilter(value);
                   setPagination((current) => ({ ...current, page: 1 }));
@@ -360,9 +373,25 @@ export function VehiclesPage() {
               label="Trạng thái"
               rules={[{ required: true, message: 'Vui lòng chọn trạng thái' }]}
             >
-              <Select options={STATUS_OPTIONS} />
+              <Select
+                options={FORM_STATUS_OPTIONS.map((option) => ({
+                  ...option,
+                  disabled: option.value === 'BAO_DUONG' && Boolean(editing?.dang_chay),
+                }))}
+              />
             </Form.Item>
           </div>
+          {editing?.dang_chay ? (
+            <Typography.Paragraph type="warning" style={{ marginBottom: 0 }}>
+              Xe đang chạy chuyến #{editing.ma_chuyen_dang_chay}, không thể chuyển sang Bảo dưỡng.
+            </Typography.Paragraph>
+          ) : null}
+          {editing && editing.so_chuyen_sap_chay > 0 ? (
+            <Typography.Paragraph type="warning" style={{ marginBottom: 0 }}>
+              Xe còn {editing.so_chuyen_sap_chay} chuyến sắp chạy. Cần đổi sang xe khác hoặc hủy các
+              chuyến này trước khi chuyển sang Bảo dưỡng.
+            </Typography.Paragraph>
+          ) : null}
         </Form>
       </Modal>
     </Space>

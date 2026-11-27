@@ -20,6 +20,7 @@ export interface VnpayBuildInput {
   orderInfo: string;
   ipAddr: string;
   createdAt?: Date;
+  expireAt?: Date;
   returnUrl?: string;
 }
 
@@ -78,7 +79,8 @@ export function createVnpaySignature(params: Record<string, string>, hashSecret:
 
 export function buildVnpayPaymentUrl(settings: VnpaySettings, input: VnpayBuildInput): string {
   const createdAt = input.createdAt ?? new Date();
-  const expireAt = new Date(createdAt.getTime() + settings.expireMinutes * 60_000);
+  const expireAt =
+    input.expireAt ?? new Date(createdAt.getTime() + settings.expireMinutes * 60_000);
 
   const params: Record<string, string> = {
     vnp_Version: settings.version,

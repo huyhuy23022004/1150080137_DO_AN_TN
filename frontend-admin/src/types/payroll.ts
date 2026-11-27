@@ -83,8 +83,8 @@ export interface CreateShiftInput {
 }
 
 export interface CreatePayrollConfigInput {
-  ma_vai_tro: number | null;
-  ma_nguoi_dung: string | null;
+  ma_vai_tro?: number | null;
+  ma_nguoi_dung?: string | null;
   luong_co_ban: number;
   tien_luong_gio: number;
   phu_cap_chuyen: number;

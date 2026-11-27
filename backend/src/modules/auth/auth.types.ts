@@ -4,6 +4,8 @@ export interface AuthUserRecord {
   ma_nguoi_dung: string;
   ma_vai_tro: number;
   ma_chi_nhanh: number | null;
+  ten_chi_nhanh?: string | null;
+  tinh_thanh_chi_nhanh?: string | null;
   ho_va_ten: string;
   so_dien_thoai: string;
   email: string | null;
@@ -19,6 +21,7 @@ export interface PublicUser {
   so_dien_thoai: string;
   email: string | null;
   ma_chi_nhanh: number | null;
+  ten_chi_nhanh: string | null;
   ten_vai_tro: RoleName;
   trang_thai_tai_khoan: string;
   thoi_gian_tao: string;

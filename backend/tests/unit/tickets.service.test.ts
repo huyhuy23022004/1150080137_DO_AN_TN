@@ -134,8 +134,7 @@ function createHarness(options: HarnessOptions = {}) {
   const service = new TicketService({
     repository,
     now: () => NOW,
-    checkinOpenHoursBefore: 24,
-    checkinCloseHoursAfter: 2,
+    checkinOpenMinutesBefore: 120,
   });
 
   return { service, repository, state, token };
@@ -156,6 +155,22 @@ describe('TicketService', () => {
       '7',
       expect.objectContaining({ pagination: { page: 1, limit: 10, offset: 0 } }),
     );
+  });
+
+  it('runs lazy order expiry and returns pending payment expiry for ticket lists', async () => {
+    const harness = createHarness({ orderStatus: 'CHO_THANH_TOAN' });
+    const expireOverdueOrders = vi.fn(async () => []);
+    const service = new TicketService({
+      repository: harness.repository,
+      now: () => NOW,
+      paymentTimeoutMinutes: 15,
+      expireOverdueOrders,
+    });
+
+    const result = await service.listMine(CUSTOMER, { page: 1, limit: 10 });
+
+    expect(expireOverdueOrders).toHaveBeenCalledTimes(1);
+    expect(result.items[0]?.thoi_gian_het_han).toBe('2026-10-21T08:15:00.000Z');
   });
 
   it('only lets the ticket owner read ticket details', async () => {
@@ -266,12 +281,63 @@ describe('TicketService', () => {
     const service = new TicketService({
       repository: harness.repository,
       now: () => new Date('2026-10-19T08:00:00.000Z'),
-      checkinOpenHoursBefore: 24,
-      checkinCloseHoursAfter: 2,
+      checkinOpenMinutesBefore: 120,
     });
 
     await expect(service.checkIn({ ma_qr: harness.token }, DRIVER)).rejects.toMatchObject({
       code: ERROR_CODES.TICKET_CHECKIN_NOT_OPEN,
+    });
+  });
+
+  it('rejects check-in earlier than 2 hours before departure with 400', async () => {
+    const harness = createHarness();
+    const service = new TicketService({
+      repository: harness.repository,
+      now: () => new Date('2026-10-21T06:59:00.000Z'),
+      checkinOpenMinutesBefore: 120,
+    });
+
+    await expect(service.checkIn({ ma_qr: harness.token }, DRIVER)).rejects.toMatchObject({
+      statusCode: 400,
+      code: ERROR_CODES.TICKET_CHECKIN_NOT_OPEN,
+      message: expect.stringContaining('từ 14:00 21/10/2026'),
+    });
+  });
+
+  it('allows check-in inside the 2-hour window before departure', async () => {
+    const harness = createHarness();
+    const service = new TicketService({
+      repository: harness.repository,
+      now: () => new Date('2026-10-21T07:30:00.000Z'),
+      checkinOpenMinutesBefore: 120,
+    });
+
+    const result = await service.checkIn({ ma_qr: harness.token }, DRIVER);
+
+    expect(result.already_checked_in).toBe(false);
+    expect(harness.repository.updateCheckin).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows check-in while the trip is DANG_CHAY', async () => {
+    const harness = createHarness({ tripStatus: 'DANG_CHAY' });
+    const service = new TicketService({
+      repository: harness.repository,
+      now: () => new Date('2026-10-21T12:00:00.000Z'),
+      checkinOpenMinutesBefore: 120,
+    });
+
+    const result = await service.checkIn({ ma_qr: harness.token }, DRIVER);
+
+    expect(result.already_checked_in).toBe(false);
+    expect(harness.repository.updateCheckin).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects check-in when the trip is HOAN_THANH', async () => {
+    const harness = createHarness({ tripStatus: 'HOAN_THANH' });
+
+    await expect(harness.service.checkIn({ ma_qr: harness.token }, DRIVER)).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.TICKET_TRIP_NOT_ACTIVE,
     });
   });
 

@@ -1,5 +1,6 @@
 ﻿import {
   CheckCircleOutlined,
+  ClockCircleOutlined,
   DisconnectOutlined,
   ReloadOutlined,
   ShopOutlined,
@@ -84,6 +85,8 @@ export function CounterPage() {
   const [tripId, setTripId] = useState<number | null>(null);
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
   const [holdingSeat, setHoldingSeat] = useState<string | null>(null);
+  const [canExtend, setCanExtend] = useState(false);
+  const [extending, setExtending] = useState(false);
   const [result, setResult] = useState<CreateCounterBookingResult | null>(null);
   const ownerRef = useRef(createOwnerRef());
   const selectedRef = useRef(selectedSeats);
@@ -153,18 +156,10 @@ export function CounterPage() {
   }, [form, tripDetailQuery.data]);
 
   useEffect(() => {
-    if (!tripId || selectedSeats.length === 0) {
-      return undefined;
+    if (selectedSeats.length === 0) {
+      setCanExtend(false);
     }
-
-    const timer = window.setInterval(() => {
-      extendSeats(tripId, ownerRef.current).catch(() => {
-        message.warning('Không thể gia hạn giữ ghế, vui lòng chọn lại ghế');
-      });
-    }, 60_000);
-
-    return () => window.clearInterval(timer);
-  }, [message, selectedSeats.length, tripId]);
+  }, [selectedSeats.length]);
 
   useEffect(() => {
     return () => {
@@ -205,7 +200,7 @@ export function CounterPage() {
       setSelectedSeats((previous) => previous.filter((code) => code !== seat.ky_hieu_ghe));
       releaseSeats(tripId, [seat.ky_hieu_ghe], ownerRef.current).catch(() => {
         message.warning('Không thể nhả ghế, hệ thống sẽ tự đồng bộ lại');
-        void seatMapQuery.refetch();
+        void seatMapQuery.refresh();
       });
       return;
     }
@@ -222,13 +217,34 @@ export function CounterPage() {
     setHoldingSeat(seat.ky_hieu_ghe);
 
     try {
-      await holdSeats(tripId, [seat.ky_hieu_ghe], ownerRef.current);
+      const held = await holdSeats(tripId, [seat.ky_hieu_ghe], ownerRef.current);
       setSelectedSeats((previous) => [...previous, seat.ky_hieu_ghe]);
+      setCanExtend(held.can_extend);
     } catch (error) {
       message.error(error instanceof Error ? error.message : 'Không thể giữ ghế');
-      void seatMapQuery.refetch();
+      void seatMapQuery.refresh();
     } finally {
       setHoldingSeat(null);
+    }
+  }
+
+  async function extendHold(): Promise<void> {
+    if (!tripId || !canExtend || extending) {
+      return;
+    }
+
+    setExtending(true);
+
+    try {
+      const extended = await extendSeats(tripId, ownerRef.current);
+      setCanExtend(extended.can_extend);
+      message.success('Đã gia hạn giữ ghế thêm 5 phút');
+      void seatMapQuery.refresh();
+    } catch (error) {
+      message.warning(error instanceof Error ? error.message : 'Không thể gia hạn giữ ghế');
+      void seatMapQuery.refresh();
+    } finally {
+      setExtending(false);
     }
   }
 
@@ -259,7 +275,8 @@ export function CounterPage() {
       setSelectedSeats([]);
       form.resetFields(['ho_ten_khach', 'so_dien_thoai_khach', 'email_khach']);
       setResult(created);
-      void seatMapQuery.refetch();
+      setCanExtend(false);
+      void seatMapQuery.refresh();
       message.success('Tạo đơn đặt vé thành công');
     } catch (error) {
       message.error(error instanceof Error ? error.message : 'Không thể tạo đơn đặt vé');
@@ -295,7 +312,7 @@ export function CounterPage() {
                 icon={<ReloadOutlined />}
                 onClick={() => {
                   void tripsQuery.refetch();
-                  void seatMapQuery.refetch();
+                  void seatMapQuery.refresh();
                 }}
               >
                 Làm mới
@@ -440,6 +457,20 @@ export function CounterPage() {
                     )}
                   </div>
                 </div>
+
+                {selectedSeats.length > 0 ? (
+                  <Button
+                    block
+                    icon={<ClockCircleOutlined />}
+                    loading={extending}
+                    disabled={!canExtend}
+                    onClick={() => {
+                      void extendHold();
+                    }}
+                  >
+                    {canExtend ? 'Gia hạn giữ ghế (+5 phút)' : 'Đã dùng lượt gia hạn (1/1)'}
+                  </Button>
+                ) : null}
 
                 {quoteQuery.error ? (
                   <QueryErrorAlert error={quoteQuery.error} title="Không thể báo giá" />

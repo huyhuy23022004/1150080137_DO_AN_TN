@@ -2,13 +2,16 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/database';
 import type { DbExecutor } from '../../db/types';
 import type {
+  ActiveVehicleTrip,
   CreateVehicleInput,
   UpdateVehicleInput,
+  UpcomingVehicleTrips,
   VehicleListFilters,
   VehicleRecord,
   VehicleRepositoryPort,
   VehicleStatus,
 } from './vehicles.types';
+import { VEHICLE_STATUS } from './vehicles.types';
 
 interface VehicleRow extends RowDataPacket {
   ma_xe: number;
@@ -18,6 +21,8 @@ interface VehicleRow extends RowDataPacket {
   bien_so_xe: string;
   hang_san_xuat: string | null;
   trang_thai: string;
+  ma_chuyen_dang_chay: number | null;
+  so_chuyen_sap_chay: string | number;
 }
 
 interface CountRow extends RowDataPacket {
@@ -32,12 +37,31 @@ const VEHICLE_SELECT = `
     lx.\`tong_so_ghe\`,
     x.\`bien_so_xe\`,
     x.\`hang_san_xuat\`,
-    x.\`trang_thai\`
+    x.\`trang_thai\`,
+    (
+      SELECT c.\`ma_chuyen\`
+      FROM \`chuyen_xe\` c
+      WHERE c.\`ma_xe\` = x.\`ma_xe\`
+        AND c.\`trang_thai\` = '${VEHICLE_STATUS.DANG_CHAY}'
+      ORDER BY c.\`thoi_gian_xuat_ben\` DESC, c.\`ma_chuyen\` DESC
+      LIMIT 1
+    ) AS \`ma_chuyen_dang_chay\`,
+    (
+      SELECT COUNT(*)
+      FROM \`chuyen_xe\` cs
+      WHERE cs.\`ma_xe\` = x.\`ma_xe\`
+        AND cs.\`trang_thai\` = 'SAP_CHAY'
+    ) AS \`so_chuyen_sap_chay\`
   FROM \`xe\` x
   INNER JOIN \`loai_xe\` lx ON lx.\`ma_loai_xe\` = x.\`ma_loai_xe\`
 `;
 
 function mapVehicle(row: VehicleRow): VehicleRecord {
+  const trangThai = String(row.trang_thai) as VehicleStatus;
+  const maChuyenDangChay =
+    row.ma_chuyen_dang_chay === null ? null : Number(row.ma_chuyen_dang_chay);
+  const dangChay = maChuyenDangChay !== null;
+
   return {
     ma_xe: Number(row.ma_xe),
     ma_loai_xe: Number(row.ma_loai_xe),
@@ -45,7 +69,11 @@ function mapVehicle(row: VehicleRow): VehicleRecord {
     tong_so_ghe: Number(row.tong_so_ghe),
     bien_so_xe: String(row.bien_so_xe),
     hang_san_xuat: row.hang_san_xuat === null ? null : String(row.hang_san_xuat),
-    trang_thai: String(row.trang_thai) as VehicleStatus,
+    trang_thai: trangThai,
+    trang_thai_hien_thi: dangChay ? VEHICLE_STATUS.DANG_CHAY : trangThai,
+    dang_chay: dangChay,
+    ma_chuyen_dang_chay: maChuyenDangChay,
+    so_chuyen_sap_chay: Number(row.so_chuyen_sap_chay ?? 0),
   };
 }
 
@@ -66,9 +94,23 @@ export class VehicleRepository implements VehicleRepositoryPort {
       params.push(filters.ma_loai_xe);
     }
 
-    if (filters.trang_thai !== null) {
-      where.push('x.`trang_thai` = ?');
-      params.push(filters.trang_thai);
+    if (filters.trang_thai === VEHICLE_STATUS.DANG_CHAY) {
+      where.push(
+        `EXISTS (
+          SELECT 1 FROM \`chuyen_xe\` c
+          WHERE c.\`ma_xe\` = x.\`ma_xe\` AND c.\`trang_thai\` = '${VEHICLE_STATUS.DANG_CHAY}'
+        )`,
+      );
+    } else if (filters.trang_thai === VEHICLE_STATUS.HOAT_DONG) {
+      where.push(
+        `x.\`trang_thai\` = '${VEHICLE_STATUS.HOAT_DONG}'
+         AND NOT EXISTS (
+           SELECT 1 FROM \`chuyen_xe\` c
+           WHERE c.\`ma_xe\` = x.\`ma_xe\` AND c.\`trang_thai\` = '${VEHICLE_STATUS.DANG_CHAY}'
+         )`,
+      );
+    } else if (filters.trang_thai === VEHICLE_STATUS.BAO_DUONG) {
+      where.push(`x.\`trang_thai\` = '${VEHICLE_STATUS.BAO_DUONG}'`);
     }
 
     const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
@@ -99,6 +141,47 @@ export class VehicleRepository implements VehicleRepositoryPort {
 
     const row = rows[0];
     return row ? mapVehicle(row) : null;
+  }
+
+  public async findActiveTripByVehicle(
+    id: number,
+    executor: DbExecutor = pool,
+  ): Promise<ActiveVehicleTrip | null> {
+    const [rows] = await executor.execute<RowDataPacket[]>(
+      `SELECT \`ma_chuyen\` FROM \`chuyen_xe\`
+       WHERE \`ma_xe\` = ? AND \`trang_thai\` = '${VEHICLE_STATUS.DANG_CHAY}'
+       ORDER BY \`thoi_gian_xuat_ben\` DESC, \`ma_chuyen\` DESC
+       LIMIT 1`,
+      [id],
+    );
+
+    const row = rows[0];
+    return row ? { ma_chuyen: Number(row.ma_chuyen) } : null;
+  }
+
+  public async findUpcomingSapChayTrips(
+    id: number,
+    limit: number,
+    executor: DbExecutor = pool,
+  ): Promise<UpcomingVehicleTrips> {
+    const safeLimit = Math.max(Math.trunc(limit), 1);
+    const [countRows] = await executor.execute<CountRow[]>(
+      `SELECT COUNT(*) AS total FROM \`chuyen_xe\`
+       WHERE \`ma_xe\` = ? AND \`trang_thai\` = 'SAP_CHAY'`,
+      [id],
+    );
+    const [rows] = await executor.execute<RowDataPacket[]>(
+      `SELECT \`ma_chuyen\` FROM \`chuyen_xe\`
+       WHERE \`ma_xe\` = ? AND \`trang_thai\` = 'SAP_CHAY'
+       ORDER BY \`thoi_gian_xuat_ben\` ASC, \`ma_chuyen\` ASC
+       LIMIT ${safeLimit}`,
+      [id],
+    );
+
+    return {
+      total: Number(countRows[0]?.total ?? 0),
+      ma_chuyen: rows.map((row) => Number(row.ma_chuyen)),
+    };
   }
 
   public async plateExists(plate: string, excludeId?: number): Promise<boolean> {

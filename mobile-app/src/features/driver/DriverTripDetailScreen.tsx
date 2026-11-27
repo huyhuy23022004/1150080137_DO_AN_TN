@@ -17,10 +17,13 @@ import { subscribeTicketCheckedIn } from '../../services/ticket-events';
 import { colors, radius, spacing } from '../../theme/colors';
 import type { Passenger, TripPassengers } from '../../types/ticket';
 import type { TripDetail } from '../../types/trip';
-import { formatDateTime, formatTime } from '../../utils/format';
+import { formatDate, formatDateTime, formatTime } from '../../utils/format';
 import { TRIP_STATUS_LABELS } from '../../utils/status';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'DriverTripDetail'>;
+
+const CHECKIN_OPEN_MINUTES = 120;
+const CHECKIN_OPEN_WINDOW_MS = CHECKIN_OPEN_MINUTES * 60_000;
 
 const statusTone = {
   SAP_CHAY: { background: colors.warningSoft, foreground: colors.warning },
@@ -29,13 +32,44 @@ const statusTone = {
   HUY: { background: colors.dangerSoft, foreground: colors.danger },
 } as const;
 
+function getCheckinOpenAt(departure: string): Date {
+  return new Date(new Date(departure).getTime() - CHECKIN_OPEN_WINDOW_MS);
+}
+
+function isCheckinAvailable(trip: TripDetail, nowMs: number): boolean {
+  if (trip.trang_thai !== 'SAP_CHAY' && trip.trang_thai !== 'DANG_CHAY') {
+    return false;
+  }
+
+  return nowMs >= getCheckinOpenAt(trip.thoi_gian_xuat_ben).getTime();
+}
+
+function getCheckinNotice(trip: TripDetail, nowMs: number): string | null {
+  if (trip.trang_thai === 'HOAN_THANH') {
+    return 'Chuyến đã hoàn thành, không thể soát vé.';
+  }
+
+  if (trip.trang_thai === 'HUY') {
+    return 'Chuyến đã hủy, không thể soát vé.';
+  }
+
+  const openAt = getCheckinOpenAt(trip.thoi_gian_xuat_ben);
+  if (nowMs < openAt.getTime()) {
+    return `Mở soát vé từ ${formatTime(openAt)} ${formatDate(openAt)} (trước giờ chạy 2 tiếng)`;
+  }
+
+  return null;
+}
+
 function PassengerRow({
   passenger,
   checkingIn,
+  checkinAvailable,
   onCheckIn,
 }: {
   passenger: Passenger;
   checkingIn: boolean;
+  checkinAvailable: boolean;
   onCheckIn: (passenger: Passenger) => void;
 }) {
   const checkedIn = passenger.trang_thai_soat_ve === 'DA_LEN_XE';
@@ -73,18 +107,19 @@ function PassengerRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Xác nhận ${passenger.ho_ten_khach} lên xe`}
-          disabled={checkingIn}
+          accessibilityState={{ disabled: checkingIn || !checkinAvailable }}
+          disabled={checkingIn || !checkinAvailable}
           onPress={() => onCheckIn(passenger)}
           style={({ pressed }) => [
             styles.checkInButton,
-            pressed ? styles.checkInButtonPressed : null,
-            checkingIn ? styles.checkInButtonDisabled : null,
+            pressed && !checkingIn && checkinAvailable ? styles.checkInButtonPressed : null,
+            checkingIn || !checkinAvailable ? styles.checkInButtonDisabled : null,
           ]}
         >
           {checkingIn ? (
-            <ActivityIndicator size="small" color={colors.white} />
+            <ActivityIndicator size="small" color={colors.brand} />
           ) : (
-            <Ionicons name="checkmark-circle-outline" size={18} color={colors.white} />
+            <Ionicons name="checkmark-circle-outline" size={18} color={colors.brand} />
           )}
           <Text style={styles.checkInText}>
             {checkingIn ? 'Đang xác nhận...' : 'Xác nhận lên xe'}
@@ -103,6 +138,12 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -129,6 +170,7 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
         ]);
         setTrip(detail);
         setPassengers(passengerList);
+        setNowMs(Date.now());
       } catch (loadError) {
         setError(getErrorMessage(loadError));
       } finally {
@@ -160,6 +202,9 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
       }),
     [load, tripId],
   );
+
+  const checkinAvailable = trip ? isCheckinAvailable(trip, nowMs) : false;
+  const checkinNotice = trip ? getCheckinNotice(trip, nowMs) : null;
 
   const handleCheckIn = async (passenger: Passenger): Promise<void> => {
     if (checkingInId) {
@@ -209,6 +254,26 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
     }
   };
 
+  const confirmCheckIn = (passenger: Passenger): void => {
+    if (!checkinAvailable || checkingInId) {
+      return;
+    }
+
+    Alert.alert(
+      'Xác nhận lên xe',
+      `Xác nhận khách ${passenger.ho_ten_khach} (Ghế ${passenger.ky_hieu_ghe}) đã lên xe?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Xác nhận',
+          onPress: () => {
+            void handleCheckIn(passenger);
+          },
+        },
+      ],
+    );
+  };
+
   if (loading && !trip) {
     return <LoadingView message="Đang tải chi tiết chuyến..." />;
   }
@@ -245,7 +310,7 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
         <View style={styles.timeRow}>
           <Ionicons name="time-outline" size={17} color={colors.white} />
           <Text style={styles.timeText}>
-            {formatTime(trip.thoi_gian_xuat_ben)} · {formatDateTime(trip.thoi_gian_xuat_ben)}
+            {formatTime(trip.thoi_gian_xuat_ben)} · {formatDate(trip.thoi_gian_xuat_ben)}
           </Text>
         </View>
         <Text style={styles.driver}>
@@ -274,9 +339,12 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
 
       <Button
         title="Quét mã vé"
+        testID="driver-scan-button"
+        disabled={!checkinAvailable}
         onPress={() => navigation.navigate('DriverScan', { tripId })}
         left={<Ionicons name="qr-code-outline" size={20} color={colors.white} />}
       />
+      {checkinNotice ? <Text style={styles.checkinNotice}>{checkinNotice}</Text> : null}
 
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
@@ -299,9 +367,8 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
                 key={passenger.ma_ve}
                 passenger={passenger}
                 checkingIn={checkingInId === passenger.ma_ve}
-                onCheckIn={(item) => {
-                  void handleCheckIn(item);
-                }}
+                checkinAvailable={checkinAvailable}
+                onCheckIn={confirmCheckIn}
               />
             ))}
           </View>
@@ -503,19 +570,28 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     minHeight: 38,
     borderRadius: radius.sm,
-    backgroundColor: colors.brand,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.brand,
     paddingHorizontal: spacing.md,
   },
   checkInButtonPressed: {
     opacity: 0.82,
   },
   checkInButtonDisabled: {
-    opacity: 0.65,
+    opacity: 0.5,
   },
   checkInText: {
-    color: colors.white,
+    color: colors.brand,
     fontSize: 12,
     fontWeight: '800',
+  },
+  checkinNotice: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.muted,
+    textAlign: 'center',
+    marginTop: -spacing.xs,
   },
   emptyState: {
     alignItems: 'center',

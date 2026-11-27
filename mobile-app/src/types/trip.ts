@@ -47,6 +47,7 @@ export interface TripSeat {
   cot: number;
   loai_cho: SeatType;
   trang_thai: SeatAvailability;
+  expires_at: string | null;
 }
 
 export interface SeatMap {

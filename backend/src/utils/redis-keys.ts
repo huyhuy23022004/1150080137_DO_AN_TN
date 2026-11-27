@@ -25,6 +25,10 @@ export function holdMetaKey(ownerRef: string): string {
   return redisKey('hold', 'meta', ownerRef);
 }
 
+export function holdExtensionKey(ownerRef: string, maChuyen: number | string): string {
+  return redisKey('hold', 'extend', ownerRef, String(maChuyen));
+}
+
 export function orderSequenceKey(yymmdd: string): string {
   return redisKey('order', 'seq', yymmdd);
 }

@@ -36,10 +36,28 @@ const CUSTOMER = {
   ma_chi_nhanh: null,
 };
 
+const ADMIN = {
+  ma_nguoi_dung: '1',
+  ten_vai_tro: 'QUAN_TRI_VIEN' as const,
+  ma_chi_nhanh: null,
+};
+
+const TICKET_STAFF = {
+  ma_nguoi_dung: '4',
+  ten_vai_tro: 'NHAN_VIEN_PHONG_VE' as const,
+  ma_chi_nhanh: 1,
+  tinh_thanh_chi_nhanh: 'TP. Hồ Chí Minh',
+};
+
 interface HarnessOptions {
   orderStatus?: string;
   paymentStatus?: string;
   orderCustomer?: string | null;
+  orderOverdue?: boolean;
+  orderCreatedAt?: string;
+  orderBranch?: number | null;
+  orderBranchProvince?: string | null;
+  orderProvince?: string;
 }
 
 function createHarness(options: HarnessOptions = {}) {
@@ -52,10 +70,12 @@ function createHarness(options: HarnessOptions = {}) {
     ma_don_ve: '100',
     ma_dinh_danh_don: ORDER_CODE,
     ma_khach_hang: options.orderCustomer ?? '7',
-    ma_chi_nhanh_ban: null,
+    ma_chi_nhanh_ban: options.orderBranch ?? null,
+    tinh_thanh_chi_nhanh_ban: options.orderBranchProvince ?? null,
+    tinh_di: options.orderProvince ?? 'TP. Hồ Chí Minh',
     trang_thai_don: state.orderStatus,
     tong_tien: '640000.00',
-    thoi_gian_tao: NOW.toISOString(),
+    thoi_gian_tao: options.orderCreatedAt ?? NOW.toISOString(),
     ma_chuyen: 10,
     danh_sach_ghe: ['A1', 'A2'],
   };
@@ -95,16 +115,23 @@ function createHarness(options: HarnessOptions = {}) {
     findOrderSeats: vi.fn(async () => ({
       ma_chuyen: 10,
       danh_sach_ghe: ['A1', 'A2'],
+      tinh_di: 'TP. Hồ Chí Minh',
     })),
+  };
+
+  const bookingExpiry = {
+    expireOrderIfOverdue: vi.fn(async () => options.orderOverdue ?? false),
   };
 
   const service = new PaymentService({
     repository,
     settings: SETTINGS,
+    bookingExpiry,
+    paymentTimeoutMinutes: 15,
     now: () => NOW,
   });
 
-  return { service, repository, state, order };
+  return { service, repository, state, order, bookingExpiry };
 }
 
 function callbackParams(overrides: Record<string, string> = {}): Record<string, string> {
@@ -142,11 +169,95 @@ describe('PaymentService - VNPAY', () => {
     expect(result.het_han_thanh_toan).toBe('2026-10-21T08:12:00.000Z');
   });
 
+  it.each([
+    ['quản trị viên', ADMIN],
+    ['nhân viên phòng vé', TICKET_STAFF],
+  ])('cho phép %s tạo lại link VNPAY cho đơn chờ thanh toán', async (_label, actor) => {
+    const harness = createHarness();
+
+    const result = await harness.service.createVnpayUrl('100', actor, '127.0.0.1');
+
+    expect(result.payment_url).toContain('vnp_TxnRef=MIKEY261021000001');
+    expect(result.het_han_thanh_toan).toBe('2026-10-21T08:12:00.000Z');
+  });
+
+  it('caps vnp_ExpireDate at the order payment deadline', async () => {
+    const harness = createHarness({
+      orderCreatedAt: new Date(NOW.getTime() - 10 * 60_000).toISOString(),
+    });
+
+    const result = await harness.service.createVnpayUrl('100', ADMIN, '127.0.0.1');
+
+    expect(result.het_han_thanh_toan).toBe('2026-10-21T08:05:00.000Z');
+    expect(result.payment_url).toContain('vnp_ExpireDate=20261021150500');
+  });
+
+  it('chặn tạo link VNPAY cho đơn tiền mặt', async () => {
+    const harness = createHarness();
+    harness.repository.findVnpayPayment = vi.fn(async () => null);
+
+    await expect(
+      harness.service.createVnpayUrl('100', TICKET_STAFF, '127.0.0.1'),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.PAYMENT_NOT_FOUND,
+      message: expect.stringContaining('không sử dụng phương thức thanh toán VNPAY'),
+    });
+  });
+
+  it('blocks creating a VNPAY URL for an overdue order and does not return a link', async () => {
+    const harness = createHarness({ orderOverdue: true });
+
+    await expect(
+      harness.service.createVnpayUrl('100', CUSTOMER, '127.0.0.1'),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.BOOKING_EXPIRED,
+      message: 'Đơn đặt vé đã quá hạn thanh toán và tự động bị hủy',
+    });
+
+    expect(harness.bookingExpiry.expireOrderIfOverdue).toHaveBeenCalledWith('100');
+    expect(harness.repository.findVnpayPayment).not.toHaveBeenCalled();
+  });
+
+  it('blocks a payment URL when the order was cancelled by the other side', async () => {
+    const harness = createHarness({ orderStatus: 'DA_HUY' });
+
+    await expect(
+      harness.service.createVnpayUrl('100', CUSTOMER, '127.0.0.1'),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.PAYMENT_INVALID_STATE,
+      message: expect.stringContaining('đã bị hủy'),
+    });
+
+    expect(harness.repository.findVnpayPayment).not.toHaveBeenCalled();
+  });
+
   it('blocks another customer from creating a payment URL', async () => {
     const harness = createHarness({ orderCustomer: '8' });
 
     await expect(
       harness.service.createVnpayUrl('100', CUSTOMER, '127.0.0.1'),
+    ).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+  });
+
+  it('chặn nhân viên chi nhánh HCM tạo link VNPAY cho đơn tuyến Lâm Đồng', async () => {
+    const harness = createHarness({ orderProvince: 'Lâm Đồng' });
+
+    await expect(
+      harness.service.createVnpayUrl('100', TICKET_STAFF, '127.0.0.1'),
+    ).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+  });
+
+  it('chặn nhân viên chi nhánh khác thao tác đơn của chi nhánh bạn', async () => {
+    const harness = createHarness({
+      orderBranch: 2,
+      orderBranchProvince: 'TP. Hồ Chí Minh',
+    });
+
+    await expect(
+      harness.service.createVnpayUrl('100', TICKET_STAFF, '127.0.0.1'),
     ).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
   });
 

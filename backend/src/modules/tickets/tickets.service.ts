@@ -3,6 +3,7 @@ import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
 import {
   CHI_TIET_VE_STATUS,
+  CHUYEN_XE_STATUS,
   DON_DAT_VE_STATUS,
   ROLES,
   TRANG_THAI_SOAT_VE,
@@ -30,11 +31,30 @@ const PASSENGER_VIEW_ROLES: readonly RoleName[] = [
 
 const BRANCH_BOUND_ROLES: readonly RoleName[] = [ROLES.QUAN_LY_CHI_NHANH, ROLES.NHAN_VIEN_PHONG_VE];
 
+const CHECKIN_ACTIVE_TRIP_STATUSES: readonly string[] = [
+  CHUYEN_XE_STATUS.SAP_CHAY,
+  CHUYEN_XE_STATUS.DANG_CHAY,
+];
+
+function plusMinutesIso(iso: string, minutes: number): string {
+  return new Date(new Date(iso).getTime() + minutes * 60_000).toISOString();
+}
+
+function formatVietnamDateTime(value: Date): string {
+  const shifted = new Date(value.getTime() + 7 * 60 * 60_000);
+  const pad = (part: number): string => String(part).padStart(2, '0');
+
+  return `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())} ${pad(
+    shifted.getUTCDate(),
+  )}/${pad(shifted.getUTCMonth() + 1)}/${shifted.getUTCFullYear()}`;
+}
+
 export interface TicketServiceDependencies {
   repository: TicketRepositoryPort;
   now?: () => Date;
-  checkinOpenHoursBefore?: number;
-  checkinCloseHoursAfter?: number;
+  checkinOpenMinutesBefore?: number;
+  paymentTimeoutMinutes?: number;
+  expireOverdueOrders?: () => Promise<unknown>;
 }
 
 export interface TicketListQuery {
@@ -74,16 +94,18 @@ function parsePositiveInt(value: unknown): number | null {
 export class TicketService {
   private readonly repository: TicketRepositoryPort;
   private readonly now: () => Date;
-  private readonly checkinOpenHoursBefore: number;
-  private readonly checkinCloseHoursAfter: number;
+  private readonly checkinOpenMinutesBefore: number;
+  private readonly paymentTimeoutMinutes: number;
+  private readonly expireOverdueOrders?: () => Promise<unknown>;
 
   public constructor(dependencies: TicketServiceDependencies) {
     this.repository = dependencies.repository;
     this.now = dependencies.now ?? (() => new Date());
-    this.checkinOpenHoursBefore =
-      dependencies.checkinOpenHoursBefore ?? config.qr.checkinOpenHoursBefore;
-    this.checkinCloseHoursAfter =
-      dependencies.checkinCloseHoursAfter ?? config.qr.checkinCloseHoursAfter;
+    this.checkinOpenMinutesBefore =
+      dependencies.checkinOpenMinutesBefore ?? config.qr.checkinOpenMinutesBefore;
+    this.paymentTimeoutMinutes =
+      dependencies.paymentTimeoutMinutes ?? config.booking.paymentTimeoutMinutes;
+    this.expireOverdueOrders = dependencies.expireOverdueOrders;
   }
 
   public async listMine(
@@ -93,15 +115,26 @@ export class TicketService {
     items: TicketRecord[];
     meta: ReturnType<typeof buildPaginationMeta>;
   }> {
+    if (this.expireOverdueOrders) {
+      await this.expireOverdueOrders().catch(() => undefined);
+    }
+
     const pagination = resolvePagination(query.page, query.limit);
     const result = await this.repository.listByCustomer(actor.ma_nguoi_dung, {
       trang_thai_soat_ve: this.normalizeTicketStatus(query.trang_thai_soat_ve),
       trang_thai_don: this.normalizeOrderStatus(query.trang_thai_don),
       pagination,
     });
+    const items = result.items.map((item) => ({
+      ...item,
+      thoi_gian_het_han:
+        item.trang_thai_don === DON_DAT_VE_STATUS.CHO_THANH_TOAN
+          ? plusMinutesIso(item.thoi_gian_tao, this.paymentTimeoutMinutes)
+          : null,
+    }));
 
     return {
-      items: result.items,
+      items,
       meta: buildPaginationMeta(result.total, pagination),
     };
   }
@@ -185,12 +218,20 @@ export class TicketService {
       if (
         ticket.trang_thai_don === DON_DAT_VE_STATUS.DA_HUY ||
         ticket.trang_thai_ve !== CHI_TIET_VE_STATUS.HIEU_LUC ||
-        ticket.trang_thai_chuyen === 'HUY'
+        ticket.trang_thai_chuyen === CHUYEN_XE_STATUS.HUY
       ) {
         throw new AppError(
           HTTP_STATUS.CONFLICT,
           ERROR_CODES.TICKET_CANCELLED,
           'Vé hoặc chuyến xe đã bị hủy',
+        );
+      }
+
+      if (!CHECKIN_ACTIVE_TRIP_STATUSES.includes(ticket.trang_thai_chuyen)) {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.TICKET_TRIP_NOT_ACTIVE,
+          'Chuyến xe đã hoàn thành hoặc không còn hoạt động, không thể soát vé',
         );
       }
 
@@ -323,15 +364,14 @@ export class TicketService {
       );
     }
 
-    const now = this.now().getTime();
-    const openAt = departure - this.checkinOpenHoursBefore * 60 * 60_000;
-    const closeAt = departure + this.checkinCloseHoursAfter * 60 * 60_000;
+    const now = this.now();
+    const openAt = new Date(departure - this.checkinOpenMinutesBefore * 60_000);
 
-    if (now < openAt || now > closeAt) {
+    if (now.getTime() < openAt.getTime()) {
       throw new AppError(
-        HTTP_STATUS.CONFLICT,
+        HTTP_STATUS.BAD_REQUEST,
         ERROR_CODES.TICKET_CHECKIN_NOT_OPEN,
-        'Chưa đến hoặc đã quá thời gian soát vé cho chuyến xe này',
+        `Chưa đến thời gian soát vé. Hệ thống chỉ mở soát vé trong vòng 2 giờ trước giờ khởi hành (từ ${formatVietnamDateTime(openAt)}).`,
       );
     }
   }

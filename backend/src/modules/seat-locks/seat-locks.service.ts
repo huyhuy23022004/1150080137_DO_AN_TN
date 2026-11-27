@@ -3,6 +3,7 @@ import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
 import { HTTP_STATUS } from '../../common/http-status';
 import { logger } from '../../config/logger';
+import { publishSeatReleased } from '../../realtime/events';
 import { holdSessionMember, seatLockKey } from '../../utils/redis-keys';
 import type {
   ExtendSeatRequest,
@@ -13,18 +14,19 @@ import type {
   SeatLockMirrorPort,
   SeatLockStorePort,
   SeatLockTripRecord,
+  TripSeatLock,
 } from './seat-locks.types';
 
 const OWNER_REF_PATTERN = /^[A-Za-z0-9_-]{8,50}$/;
 const SEAT_CODE_PATTERN = /^[A-Z0-9_-]{1,10}$/;
 const BOOKING_VERIFY_TTL_MS = 30_000;
+const MAX_EXTENSIONS_PER_HOLD = 1;
 
 export interface SeatLockServiceDependencies {
   store: SeatLockStorePort;
   mirror: SeatLockMirrorPort;
   catalog: SeatCatalogPort;
   ttlSeconds: number;
-  maxExtendSeconds: number;
   maxSeatsPerOrder: number;
   tripBookingCloseMinutes: number;
   mirrorEnabled?: boolean;
@@ -66,6 +68,10 @@ export class SeatLockService {
 
     await this.safeHydrateTrip(trip.ma_chuyen);
 
+    const existingMembers = await this.safeSessionMembers(ownerRef);
+    const hasExistingTripHold = existingMembers.some((member) =>
+      member.startsWith(`${trip.ma_chuyen}:`),
+    );
     const keys = seats.map((seat) => seatLockKey(trip.ma_chuyen, seat));
     let conflictSeats: string[] = [];
 
@@ -93,12 +99,21 @@ export class SeatLockService {
 
     await this.persistHold(ownerRef, trip.ma_chuyen, seats, expiresAt, request);
 
+    if (!hasExistingTripHold) {
+      await this.safeResetExtension(ownerRef, trip.ma_chuyen, this.dependencies.ttlSeconds);
+    }
+
+    const extendCount = await this.safeExtensionCount(ownerRef, trip.ma_chuyen);
+
     return {
       ma_chuyen: trip.ma_chuyen,
       danh_sach_ghe: seats,
       owner_ref: ownerRef,
       expires_at: expiresAt.toISOString(),
       ttl_seconds: this.dependencies.ttlSeconds,
+      extend_count: extendCount,
+      extensions_remaining: Math.max(0, MAX_EXTENSIONS_PER_HOLD - extendCount),
+      can_extend: extendCount < MAX_EXTENSIONS_PER_HOLD,
     };
   }
 
@@ -116,14 +131,42 @@ export class SeatLockService {
 
     const seats = members.map((member) => member.slice(String(request.ma_chuyen).length + 1));
     const keys = seats.map((seat) => seatLockKey(request.ma_chuyen, seat));
-    const ttlSeconds = Math.min(
-      this.dependencies.ttlSeconds * 2,
-      this.dependencies.maxExtendSeconds,
-    );
+    const remainingMs = await this.currentHoldTtlMs(request.ma_chuyen, seats, ownerRef);
+
+    if (remainingMs <= 0) {
+      throw new AppError(
+        HTTP_STATUS.CONFLICT,
+        ERROR_CODES.SEAT_LOCK_NOT_OWNED,
+        'Phiên giữ ghế đã hết hạn hoặc không còn quyền giữ ghế',
+      );
+    }
+
+    let extension: { allowed: boolean; count: number };
+    try {
+      extension = await this.dependencies.store.tryIncrementExtension(
+        ownerRef,
+        request.ma_chuyen,
+        MAX_EXTENSIONS_PER_HOLD,
+        this.dependencies.ttlSeconds * 2,
+      );
+    } catch (error) {
+      throw lockUnavailableError(error);
+    }
+
+    if (!extension.allowed) {
+      throw new AppError(
+        HTTP_STATUS.CONFLICT,
+        ERROR_CODES.SEAT_LOCK_EXTEND_LIMIT,
+        'Mỗi lượt giữ ghế chỉ được gia hạn tối đa 1 lần. Vui lòng tiếp tục đặt vé hoặc chọn lại sau khi hết thời gian giữ.',
+      );
+    }
+
+    const ttlMs = remainingMs + this.dependencies.ttlSeconds * 1_000;
 
     try {
-      const extended = await this.dependencies.store.extend(keys, ownerRef, ttlSeconds * 1_000);
+      const extended = await this.dependencies.store.extend(keys, ownerRef, ttlMs);
       if (!extended) {
+        await this.safeClearExtension(ownerRef, request.ma_chuyen);
         throw new AppError(
           HTTP_STATUS.CONFLICT,
           ERROR_CODES.SEAT_LOCK_NOT_OWNED,
@@ -135,14 +178,19 @@ export class SeatLockService {
         throw error;
       }
 
+      await this.safeClearExtension(ownerRef, request.ma_chuyen);
       throw lockUnavailableError(error);
     }
 
-    const expiresAt = new Date(this.now().getTime() + ttlSeconds * 1_000);
+    const expiresAt = new Date(this.now().getTime() + ttlMs);
     await this.persistMirror(request.ma_chuyen, seats, ownerRef, expiresAt, ownerRef);
 
     try {
-      await this.dependencies.store.addToSession(ownerRef, members, ttlSeconds);
+      await this.dependencies.store.addToSession(
+        ownerRef,
+        members,
+        Math.max(Math.ceil(ttlMs / 1_000), 1),
+      );
     } catch (error) {
       logger.warn({ err: error, ownerRef }, 'seat_lock_session_extend_failed');
     }
@@ -152,7 +200,10 @@ export class SeatLockService {
       danh_sach_ghe: seats,
       owner_ref: ownerRef,
       expires_at: expiresAt.toISOString(),
-      ttl_seconds: ttlSeconds,
+      ttl_seconds: Math.max(Math.ceil(ttlMs / 1_000), 1),
+      extend_count: extension.count,
+      extensions_remaining: Math.max(0, MAX_EXTENSIONS_PER_HOLD - extension.count),
+      can_extend: extension.count < MAX_EXTENSIONS_PER_HOLD,
     };
   }
 
@@ -184,6 +235,7 @@ export class SeatLockService {
       ownerRef,
       seats.map((seat) => holdSessionMember(request.ma_chuyen, seat)),
     );
+    await this.clearExtensionIfTripReleased(ownerRef, request.ma_chuyen);
 
     return { danh_sach_ghe: seats };
   }
@@ -239,6 +291,10 @@ export class SeatLockService {
       await this.dependencies.store.removeFromSession(ownerRef, members);
     } catch (error) {
       logger.warn({ err: error, ownerRef }, 'seat_lock_session_cleanup_failed');
+    }
+
+    for (const tripId of grouped.keys()) {
+      await this.safeClearExtension(ownerRef, tripId);
     }
 
     return released;
@@ -301,30 +357,50 @@ export class SeatLockService {
       ownerRef,
       seats.map((seat) => holdSessionMember(tripId, seat)),
     );
+    await this.clearExtensionIfTripReleased(ownerRef, tripId);
   }
 
   public async getActiveSeatCodes(tripId: number): Promise<Set<string>> {
-    const result = new Set<string>();
+    return new Set((await this.getActiveSeatExpirations(tripId)).keys());
+  }
+
+  public async getActiveSeatExpirations(tripId: number): Promise<Map<string, string>> {
+    const expirationBySeat = new Map<string, number>();
+    const now = this.now().getTime();
 
     try {
       const locks = await this.dependencies.store.getTripLocks(tripId);
       for (const lock of locks) {
-        result.add(lock.ky_hieu_ghe);
+        const expiration = now + lock.ttl_ms;
+        if (expiration > now) {
+          expirationBySeat.set(
+            lock.ky_hieu_ghe,
+            Math.max(expirationBySeat.get(lock.ky_hieu_ghe) ?? 0, expiration),
+          );
+        }
       }
     } catch (error) {
       logger.warn({ err: error, tripId }, 'seat_lock_read_failed_using_mirror');
     }
 
     try {
-      const mirrorSeats = await this.dependencies.mirror.findActiveSeatCodes(tripId);
-      for (const seat of mirrorSeats) {
-        result.add(seat);
+      const mirrorEntries = await this.dependencies.mirror.findActiveEntries(tripId);
+      for (const entry of mirrorEntries) {
+        const expiration = entry.expires_at.getTime();
+        if (expiration > now) {
+          expirationBySeat.set(
+            entry.ky_hieu_ghe,
+            Math.max(expirationBySeat.get(entry.ky_hieu_ghe) ?? 0, expiration),
+          );
+        }
       }
     } catch (error) {
       logger.warn({ err: error, tripId }, 'seat_lock_mirror_read_failed');
     }
 
-    return result;
+    return new Map(
+      [...expirationBySeat].map(([seat, expiration]) => [seat, new Date(expiration).toISOString()]),
+    );
   }
 
   public async hydrateTrip(tripId: number): Promise<void> {
@@ -358,7 +434,126 @@ export class SeatLockService {
   }
 
   public async sweepExpiredMirror(): Promise<number> {
+    const expired = await this.dependencies.mirror.findExpiredEntries();
+    if (expired.length === 0) {
+      return 0;
+    }
+
+    const byTrip = new Map<number, Map<string, Set<string>>>();
+
+    for (const entry of expired) {
+      const owners = byTrip.get(entry.ma_chuyen) ?? new Map<string, Set<string>>();
+      const seats = owners.get(entry.owner_ref) ?? new Set<string>();
+      seats.add(entry.ky_hieu_ghe);
+      owners.set(entry.owner_ref, seats);
+      byTrip.set(entry.ma_chuyen, owners);
+    }
+
+    for (const [tripId, owners] of byTrip) {
+      const releasedSeats = new Set<string>();
+
+      for (const [ownerRef, seats] of owners) {
+        const seatCodes = [...seats];
+        const keys = seatCodes.map((seat) => seatLockKey(tripId, seat));
+
+        try {
+          await this.dependencies.store.release(keys, ownerRef);
+        } catch (error) {
+          logger.warn({ err: error, tripId, ownerRef }, 'seat_lock_expired_release_failed');
+        }
+
+        await this.removeSessionMembers(
+          ownerRef,
+          seatCodes.map((seat) => holdSessionMember(tripId, seat)),
+        );
+        await this.safeClearExtension(ownerRef, tripId);
+
+        for (const seat of seatCodes) {
+          releasedSeats.add(seat);
+        }
+      }
+
+      if (releasedSeats.size > 0) {
+        publishSeatReleased({
+          ma_chuyen: tripId,
+          danh_sach_ghe: [...releasedSeats],
+          reason: 'EXPIRED',
+        });
+      }
+    }
+
     return this.dependencies.mirror.deleteExpired();
+  }
+
+  private async currentHoldTtlMs(
+    tripId: number,
+    seats: string[],
+    ownerRef: string,
+  ): Promise<number> {
+    let locks: TripSeatLock[];
+
+    try {
+      locks = await this.dependencies.store.getTripLocks(tripId);
+    } catch (error) {
+      throw lockUnavailableError(error);
+    }
+
+    const requested = new Set(seats);
+    const owned = locks.filter(
+      (lock) => requested.has(lock.ky_hieu_ghe) && lock.owner_ref === ownerRef,
+    );
+    const ownedSeats = new Set(owned.map((lock) => lock.ky_hieu_ghe));
+
+    if (seats.some((seat) => !ownedSeats.has(seat))) {
+      return 0;
+    }
+
+    return Math.min(...owned.map((lock) => lock.ttl_ms));
+  }
+
+  private async safeSessionMembers(ownerRef: string): Promise<string[]> {
+    try {
+      return await this.dependencies.store.getSessionMembers(ownerRef);
+    } catch (error) {
+      logger.warn({ err: error, ownerRef }, 'seat_lock_session_read_failed');
+      return [];
+    }
+  }
+
+  private async safeResetExtension(
+    ownerRef: string,
+    tripId: number,
+    ttlSeconds: number,
+  ): Promise<void> {
+    try {
+      await this.dependencies.store.resetExtension(ownerRef, tripId, ttlSeconds);
+    } catch (error) {
+      logger.warn({ err: error, ownerRef, tripId }, 'seat_lock_extension_reset_failed');
+    }
+  }
+
+  private async safeExtensionCount(ownerRef: string, tripId: number): Promise<number> {
+    try {
+      return await this.dependencies.store.getExtensionCount(ownerRef, tripId);
+    } catch (error) {
+      logger.warn({ err: error, ownerRef, tripId }, 'seat_lock_extension_read_failed');
+      return 0;
+    }
+  }
+
+  private async safeClearExtension(ownerRef: string, tripId: number): Promise<void> {
+    try {
+      await this.dependencies.store.clearExtension(ownerRef, tripId);
+    } catch (error) {
+      logger.warn({ err: error, ownerRef, tripId }, 'seat_lock_extension_clear_failed');
+    }
+  }
+
+  private async clearExtensionIfTripReleased(ownerRef: string, tripId: number): Promise<void> {
+    const members = await this.safeSessionMembers(ownerRef);
+    if (!members.some((member) => member.startsWith(`${tripId}:`))) {
+      await this.safeClearExtension(ownerRef, tripId);
+    }
   }
 
   private normalizeOwnerRef(value: string): string {

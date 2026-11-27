@@ -49,8 +49,11 @@ async function startServer(): Promise<{ realtime: RealtimeServer; url: string }>
         ma_chuyen: request.ma_chuyen,
         danh_sach_ghe: request.danh_sach_ghe,
         owner_ref: request.owner_ref,
-        expires_at: '2026-10-21T08:08:00.000Z',
-        ttl_seconds: 480,
+        expires_at: '2026-10-21T08:05:00.000Z',
+        ttl_seconds: 300,
+        extend_count: 0,
+        extensions_remaining: 1,
+        can_extend: true,
       }),
     ),
     extend: vi.fn(),
@@ -58,7 +61,7 @@ async function startServer(): Promise<{ realtime: RealtimeServer; url: string }>
   } as unknown as SeatLockService;
 
   const tripService = {
-    getSeatMap: vi.fn(async () => ({
+    getSaleSeatMap: vi.fn(async () => ({
       ma_chuyen: 10,
       ma_xe: 1,
       bien_so_xe: '51B-123.45',
@@ -87,6 +90,7 @@ async function startServer(): Promise<{ realtime: RealtimeServer; url: string }>
         },
       ],
     })),
+    assertSaleTripScope: vi.fn(async () => undefined),
   } as unknown as TripService;
 
   const realtime = await createRealtimeServer(httpServer, {
@@ -155,8 +159,11 @@ describe('Realtime Socket.IO', () => {
     expect(payloadA).toEqual({
       ma_chuyen: 10,
       danh_sach_ghe: ['A1'],
-      expires_at: '2026-10-21T08:08:00.000Z',
-      ttl_seconds: 480,
+      expires_at: '2026-10-21T08:05:00.000Z',
+      ttl_seconds: 300,
+      extend_count: 0,
+      extensions_remaining: 1,
+      can_extend: true,
     });
     expect(payloadB).toEqual(payloadA);
     expect(payloadA).not.toHaveProperty('owner_ref');
