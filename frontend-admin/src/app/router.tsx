@@ -1,14 +1,17 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
 import { ForbiddenPage } from '@/components/feedback/ForbiddenPage';
 import { FullPageLoading } from '@/components/feedback/FullPageLoading';
 import { NotFoundPage } from '@/components/feedback/NotFoundPage';
 import { AuthGuard } from '@/components/guards/AuthGuard';
 import { RoleGuard } from '@/components/guards/RoleGuard';
 import { AdminLayout } from '@/components/layout/AdminLayout';
-import { useAuthStore } from '@/features/auth/auth.store';
-import { getLandingPath } from '@/lib/roles';
 import { APP_ROUTES, PROFILE_ROLES } from './route-meta';
+
+const LandingPage = lazy(async () => {
+  const module = await import('@/features/landing/pages/LandingPage');
+  return { default: module.LandingPage };
+});
 
 const LoginPage = lazy(async () => {
   const module = await import('@/features/auth/pages/LoginPage');
@@ -84,46 +87,35 @@ function withRoles(path: string, element: ReactNode): ReactNode {
   return <RoleGuard roles={roles}>{withSuspense(element)}</RoleGuard>;
 }
 
-function LandingRedirect() {
-  const user = useAuthStore((state) => state.user);
-
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-
-  return <Navigate to={getLandingPath(user.ten_vai_tro)} replace />;
-}
-
 export function AppRouter() {
   return (
     <Routes>
+      <Route path="/" element={withSuspense(<LandingPage />)} />
       <Route path="/login" element={withSuspense(<LoginPage />)} />
       <Route path="/forgot-password" element={withSuspense(<ForgotPasswordPage />)} />
 
       <Route
-        path="/"
         element={
           <AuthGuard>
             <AdminLayout />
           </AuthGuard>
         }
       >
-        <Route index element={<LandingRedirect />} />
-        <Route path="dashboard" element={withRoles('/dashboard', <DashboardPage />)} />
-        <Route path="branches" element={withRoles('/branches', <BranchesPage />)} />
-        <Route path="users" element={withRoles('/users', <UsersPage />)} />
-        <Route path="vehicle-types" element={withRoles('/vehicle-types', <VehicleTypesPage />)} />
-        <Route path="vehicles" element={withRoles('/vehicles', <VehiclesPage />)} />
-        <Route path="routes" element={withRoles('/routes', <RoutesPage />)} />
-        <Route path="trips" element={withRoles('/trips', <TripsPage />)} />
-        <Route path="counter" element={withRoles('/counter', <CounterPage />)} />
-        <Route path="orders" element={withRoles('/orders', <OrdersPage />)} />
-        <Route path="payroll" element={withRoles('/payroll', <PayrollPage />)} />
+        <Route path="/dashboard" element={withRoles('/dashboard', <DashboardPage />)} />
+        <Route path="/branches" element={withRoles('/branches', <BranchesPage />)} />
+        <Route path="/users" element={withRoles('/users', <UsersPage />)} />
+        <Route path="/vehicle-types" element={withRoles('/vehicle-types', <VehicleTypesPage />)} />
+        <Route path="/vehicles" element={withRoles('/vehicles', <VehiclesPage />)} />
+        <Route path="/routes" element={withRoles('/routes', <RoutesPage />)} />
+        <Route path="/trips" element={withRoles('/trips', <TripsPage />)} />
+        <Route path="/counter" element={withRoles('/counter', <CounterPage />)} />
+        <Route path="/orders" element={withRoles('/orders', <OrdersPage />)} />
+        <Route path="/payroll" element={withRoles('/payroll', <PayrollPage />)} />
         <Route
-          path="profile"
+          path="/profile"
           element={<RoleGuard roles={PROFILE_ROLES}>{withSuspense(<ProfilePage />)}</RoleGuard>}
         />
-        <Route path="403" element={<ForbiddenPage />} />
+        <Route path="/403" element={<ForbiddenPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

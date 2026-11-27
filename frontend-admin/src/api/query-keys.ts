@@ -1,7 +1,7 @@
 import type { BookingListFilters } from '@/types/booking';
 import type { BranchListFilters } from '@/types/branch';
 import type { RouteListFilters } from '@/types/route';
-import type { TripListFilters } from '@/types/trip';
+import type { PublicTripSearchFilters, TripListFilters } from '@/types/trip';
 import type { UserListFilters } from '@/types/user';
 import type { VehicleTypeListFilters } from '@/types/vehicle-type';
 import type { VehicleListFilters } from '@/types/vehicle';
@@ -43,6 +43,8 @@ export const queryKeys = {
     all: ['trips'] as const,
     list: (filters: TripListFilters) => ['trips', 'list', filters] as const,
     detail: (id: number) => ['trips', 'detail', id] as const,
+    publicSearch: (filters: PublicTripSearchFilters) =>
+      ['trips', 'public-search', filters] as const,
   },
   bookings: {
     all: ['bookings'] as const,

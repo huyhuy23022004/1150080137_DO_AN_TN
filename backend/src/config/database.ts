@@ -21,7 +21,7 @@ export const pool: Pool = mysql.createPool({
   multipleStatements: false,
   enableKeepAlive: true,
   connectTimeout: 10_000,
-  ssl: config.db.ssl ? { rejectUnauthorized: true } : undefined,
+  ssl: config.db.ssl ? { rejectUnauthorized: false } : undefined,
 });
 
 pool.pool.on('connection', (connection) => {

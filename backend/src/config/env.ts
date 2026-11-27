@@ -80,10 +80,24 @@ function readList(name: string, fallback: string[]): string[] {
   return values;
 }
 
+function readMergedList(names: string[], fallback: string[]): string[] {
+  const values = names.flatMap((name) => readList(name, []));
+
+  if (values.length === 0) {
+    return fallback;
+  }
+
+  return [
+    ...new Set(
+      values.map((value) => (value === '*' ? value : value.replace(/\/+$/, ''))),
+    ),
+  ];
+}
+
 function readTrustProxy(): boolean | number {
   const raw = process.env.TRUST_PROXY?.trim().toLowerCase();
   if (!raw) {
-    return 1;
+    return isProduction ? 1 : false;
   }
 
   if (raw === 'true') {
@@ -97,7 +111,7 @@ function readTrustProxy(): boolean | number {
   const hops = Number(raw);
   if (!Number.isInteger(hops) || hops < 0) {
     errors.push('TRUST_PROXY must be true, false or a non-negative integer');
-    return 1;
+    return isProduction ? 1 : false;
   }
 
   return hops;
@@ -183,13 +197,18 @@ if (cookieSameSite === 'none' && !cookieSecure) {
 const saltRounds = readInt('BCRYPT_SALT_ROUNDS', 10, 4, 15);
 const seatLockTtlSeconds = readInt('SEAT_LOCK_TTL_SECONDS', 300, 60, 1_800);
 
-const corsOrigins = readList('CORS_ORIGINS', ['http://localhost:5173', 'http://localhost:3001']);
+const corsOrigins = readMergedList(['CORS_ORIGIN', 'CORS_ORIGINS'], [
+  'http://localhost:5173',
+  'http://localhost:3001',
+]);
 
 if (corsOrigins.includes('*')) {
-  errors.push('CORS_ORIGINS must not contain "*" when credentials are enabled');
+  errors.push('CORS_ORIGIN/CORS_ORIGINS must not contain "*" when credentials are enabled');
 }
 
 const cookieDomain = readOptionalString('COOKIE_DOMAIN');
+const redisUrl = readOptionalString('REDIS_URL');
+const redisUrlUsesTls = redisUrl?.toLowerCase().startsWith('rediss://') ?? false;
 
 if (errors.length > 0) {
   throw new Error(`Invalid environment configuration:\n- ${errors.join('\n- ')}`);
@@ -229,12 +248,14 @@ export const config = {
     ssl: readBool('DB_SSL', false),
   },
   redis: {
+    url: redisUrl,
     host: readString('REDIS_HOST', '127.0.0.1'),
     port: readInt('REDIS_PORT', 6379, 1, 65_535),
     password: readOptionalString('REDIS_PASSWORD'),
     db: readInt('REDIS_DB', 0, 0, 15),
     keyPrefix: readString('REDIS_KEY_PREFIX', 'mikey:'),
-    tls: readBool('REDIS_TLS', false),
+    tls: readBool('REDIS_TLS', false) || redisUrlUsesTls,
+    maxRetries: readInt('REDIS_MAX_RETRIES', 10, 1, 100),
   },
   jwt: {
     accessSecret,
@@ -287,7 +308,9 @@ export const config = {
   },
   socket: {
     path: readString('SOCKET_PATH', '/socket.io'),
-    corsOrigins: readList('SOCKET_CORS_ORIGINS', corsOrigins),
+    corsOrigins: readList('SOCKET_CORS_ORIGINS', corsOrigins).map((origin) =>
+      origin === '*' ? origin : origin.replace(/\/+$/, ''),
+    ),
     pingIntervalMs: readInt('SOCKET_PING_INTERVAL_MS', 25_000, 5_000, 120_000),
     pingTimeoutMs: readInt('SOCKET_PING_TIMEOUT_MS', 20_000, 5_000, 120_000),
   },

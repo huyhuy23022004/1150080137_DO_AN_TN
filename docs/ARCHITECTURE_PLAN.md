@@ -514,5 +514,5 @@ Idempotency nhờ row lock + trạng thái + unique index VNPAY.
 
 - Thương hiệu hiển thị: **Mikey Bus**; mã đơn `MIKEY...`; tên file Excel `Mikey...`; mobile scheme `mikeybus`, bundle/package `com.mikey.bus`.
 - Tài khoản demo dùng mật khẩu `Admin@123456`; quản trị `0900000000`, `0901000008`; quản lý chi nhánh `0901000003`; nhân viên phòng vé `0901000004`, `0901000005`; điều hành `0901000006`; tài xế `0901000001`, `0901000002`; khách hàng `0901000007`.
-- Gate gần nhất: backend **255 test / 37 file**, frontend-admin **63 test / 22 file**, mobile **81 test / 21 suite**; typecheck, lint, format check và build đều pass.
+- Gate gần nhất: backend **255 test / 37 file**, frontend-admin **67 test / 24 file**, mobile **81 test / 21 suite**; typecheck, lint, format check và build đều pass.
 - VNPAY sandbox cấu hình qua `backend/.env`; `VNP_RETURN_URL` và IPN dùng địa chỉ LAN `192.168.1.28:3000`, IPN LAN không được VNPAY bên ngoài gọi tới.

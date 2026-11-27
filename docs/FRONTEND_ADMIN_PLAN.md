@@ -347,7 +347,7 @@ Phạm vi test hiện tại:
 - `PayrollPage`: ca làm việc, cấu hình lương, tính lương, điều chỉnh, chi trả/khóa, xuất Excel.
 - `SeatDesigner` và `SeatMapPreview`: preset, thêm/xóa/để trống ghế, đổi VIP, chuyển tầng.
 
-Hiện trạng: **63 test / 22 file**; typecheck, lint, Prettier, test và build đều pass.
+Hiện trạng: **67 test / 24 file**; typecheck, lint, Prettier, test và build đều pass.
 
 Tiêu chí hoàn thành:
 

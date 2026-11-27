@@ -34,6 +34,15 @@ export interface TripDetail extends Trip {
   diem_dung: RouteStop[];
 }
 
+export interface PublicTripSearchFilters {
+  tinh_di?: string;
+  tinh_den?: string;
+  ma_tuyen?: number;
+  ngay?: string;
+  page: number;
+  limit: number;
+}
+
 export interface TripListFilters {
   tinh_di?: string;
   tinh_den?: string;

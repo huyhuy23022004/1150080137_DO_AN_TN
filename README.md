@@ -149,7 +149,7 @@ npm test
 npx expo-doctor
 ```
 
-Hiện trạng: backend **255 test / 37 file**, frontend-admin **63 test / 22 file**, mobile **81 test / 21 suite**.
+Hiện trạng: backend **255 test / 37 file**, frontend-admin **67 test / 24 file**, mobile **81 test / 21 suite**.
 
 ## Lưu ý cấu hình
 

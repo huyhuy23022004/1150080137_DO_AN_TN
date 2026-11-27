@@ -3,7 +3,6 @@ import { App as AntdApp, ConfigProvider } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import { type ReactNode, useEffect, useState } from 'react';
 import { BrowserRouter } from 'react-router-dom';
-import { FullPageLoading } from '@/components/feedback/FullPageLoading';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { createQueryClient } from './query-client';
 
@@ -12,16 +11,11 @@ interface AppProvidersProps {
 }
 
 function AuthGate({ children }: AppProvidersProps) {
-  const status = useAuthStore((state) => state.status);
   const bootstrap = useAuthStore((state) => state.bootstrap);
 
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
-
-  if (status === 'bootstrapping') {
-    return <FullPageLoading />;
-  }
 
   return <>{children}</>;
 }

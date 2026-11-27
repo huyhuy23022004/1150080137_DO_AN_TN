@@ -666,7 +666,7 @@ Phạm vi test:
 - Nhóm vé theo đơn, cộng tổng tiền và sắp xếp theo giờ khởi hành.
 - Lifecycle: chỉ phát resume khi chuyển từ background/inactive sang active, dùng chung một AppState subscription và không chặn các listener khác khi một listener lỗi.
 - Socket tracker: reconnect socket đang mở, ép handshake mới nếu socket báo vẫn connected, bỏ qua socket đã untrack.
-- Hiện có **81 test / 21 suite** phía mobile; backend **255 test / 37 file**; frontend-admin **63 test / 22 file**.
+- Hiện có **81 test / 21 suite** phía mobile; backend **255 test / 37 file**; frontend-admin **67 test / 24 file**.
 
 Không dùng snapshot rộng; ưu tiên hành vi và reducer thuần.
 

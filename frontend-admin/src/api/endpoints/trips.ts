@@ -1,6 +1,7 @@
 import type { ApiEnvelope } from '@/types/api';
 import { filenameFromDisposition, type DownloadedFile } from '@/lib/download';
 import type {
+  PublicTripSearchFilters,
   Trip,
   TripDetail,
   TripInput,
@@ -11,6 +12,20 @@ import type {
 import { http } from '../http';
 
 export const tripsApi = {
+  async searchPublic(filters: PublicTripSearchFilters): Promise<TripListResult> {
+    const response = await http.get<ApiEnvelope<Trip[]>>('/trips', { params: filters });
+
+    return {
+      items: response.data.data,
+      meta: (response.data.meta ?? {
+        page: filters.page,
+        limit: filters.limit,
+        total: response.data.data.length,
+        total_pages: 1,
+      }) as TripListResult['meta'],
+    };
+  },
+
   async list(filters: TripListFilters): Promise<TripListResult> {
     const response = await http.get<ApiEnvelope<Trip[]>>('/admin/trips', { params: filters });
 
