@@ -7,6 +7,10 @@ import type {
   ShiftRecord,
 } from '../../src/modules/payroll/payroll.types';
 
+vi.mock('../../src/db/transaction', () => ({
+  withTransaction: async <T>(work: (connection: object) => Promise<T>) => work({}),
+}));
+
 const NOW = new Date('2026-10-21T08:00:00.000Z');
 
 const USERS: PayrollUser[] = [
@@ -113,9 +117,10 @@ function createHarness() {
       };
       if (existing >= 0) {
         salaries[existing] = record;
-      } else {
-        salaries.push(record);
+        return 'updated' as const;
       }
+      salaries.push(record);
+      return 'inserted' as const;
     }),
     updateSalaryPaymentStatus: vi.fn(async (id, status) => {
       const record = salaries.find((item) => item.ma_luong === id);

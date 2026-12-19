@@ -40,6 +40,7 @@ export function createPayrollRouter(service: PayrollService, authenticate: Reque
   );
   router.patch('/salaries/:id/pay', ...validate(salaryIdValidators), controller.markSalaryPaid);
   router.get('/export-excel', ...validate(payrollQueryValidators), controller.exportExcel);
+  router.get('/export-pdf', ...validate(payrollQueryValidators), controller.exportPdf);
   router.post(
     '/salaries/generate',
     ...validate(payrollQueryValidators),

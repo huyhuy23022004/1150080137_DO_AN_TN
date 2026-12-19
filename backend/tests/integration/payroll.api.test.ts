@@ -188,6 +188,12 @@ describe('Payroll API', () => {
     expect(sheet?.getCell('C4').value).toBe('0901000001');
     expect(sheet?.getCell('A5').value).toBe('TỔNG CỘNG');
     expect(sheet?.getCell('M5').value).toBe(9550000);
+    expect(sheet?.getColumn(1).width).toBe(7);
+    expect(sheet?.getColumn(5).width).toBe(14);
+    expect(sheet?.getColumn(6).width).toBe(16);
+    expect(sheet?.getColumn(7).width).toBe(20);
+    expect(sheet?.getColumn(13).width).toBe(22);
+    expect(sheet?.getColumn(14).width).toBe(18);
   });
 
   it('rejects customers from payroll APIs', async () => {

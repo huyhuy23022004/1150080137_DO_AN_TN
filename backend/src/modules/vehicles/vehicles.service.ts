@@ -1,5 +1,8 @@
 import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
+import { withTransaction } from '../../db/transaction';
+import type { TripRepositoryPort } from '../trips/trips.types';
+import type { SeatLockService } from '../seat-locks/seat-locks.service';
 import { HTTP_STATUS } from '../../common/http-status';
 import { buildPaginationMeta, resolvePagination } from '../../utils/pagination';
 import type {
@@ -36,7 +39,11 @@ export interface VehicleListResult {
 }
 
 export class VehicleService {
-  public constructor(private readonly repository: VehicleRepositoryPort) {}
+  public constructor(
+    private readonly repository: VehicleRepositoryPort,
+    private readonly layout: Pick<TripRepositoryPort, 'findSeatLayout'>,
+    private readonly holds: Pick<SeatLockService, 'hasLiveSeatLocks'>,
+  ) {}
 
   public async list(query: {
     q?: string;
@@ -114,62 +121,90 @@ export class VehicleService {
   public async update(
     id: number,
     input: {
-      ma_loai_xe: number;
+      ma_loai_xe?: number;
       bien_so_xe: string;
       hang_san_xuat?: string | null;
       trang_thai?: string;
     },
   ): Promise<VehicleRecord> {
-    await this.getById(id);
     const plate = normalizePlate(input.bien_so_xe);
     const status = normalizeStatus(input.trang_thai);
 
-    if (status === 'BAO_DUONG') {
-      const activeTrip = await this.repository.findActiveTripByVehicle(id);
-      if (activeTrip) {
+    return withTransaction(async connection => {
+      const currentType = await this.repository.lockVehicleType(id, connection);
+      if (currentType === null) {
+        throw new AppError(HTTP_STATUS.NOT_FOUND, ERROR_CODES.VEHICLE_NOT_FOUND, 'Không tìm thấy xe');
+      }
+      const requestedType = input.ma_loai_xe ?? currentType;
+
+      if (status === 'BAO_DUONG') {
+        const activeTrip = await this.repository.findActiveTripByVehicle(id, connection);
+        if (activeTrip) {
+          throw new AppError(
+            HTTP_STATUS.CONFLICT,
+            ERROR_CODES.VEHICLE_IN_USE,
+            `Không thể chuyển xe sang Bảo dưỡng khi đang chạy chuyến #${activeTrip.ma_chuyen}`,
+          );
+        }
+
+        const upcoming = await this.repository.findUpcomingSapChayTrips(id, 5, connection);
+        if (upcoming.total > 0) {
+          const codes = upcoming.ma_chuyen.map((maChuyen) => `#${maChuyen}`).join(', ');
+          throw new AppError(
+            HTTP_STATUS.CONFLICT,
+            ERROR_CODES.VEHICLE_IN_USE,
+            `Xe đang được phân công cho ${upcoming.total} chuyến sắp chạy (${codes}). Vui lòng đổi sang xe khác hoặc hủy các chuyến này trước khi chuyển sang Bảo dưỡng.`,
+          );
+        }
+      }
+
+      if (requestedType !== currentType && !(await this.repository.vehicleTypeExists(requestedType, connection))) {
         throw new AppError(
-          HTTP_STATUS.CONFLICT,
-          ERROR_CODES.VEHICLE_IN_USE,
-          `Không thể chuyển xe sang Bảo dưỡng khi đang chạy chuyến #${activeTrip.ma_chuyen}`,
+          HTTP_STATUS.UNPROCESSABLE_ENTITY,
+          ERROR_CODES.VEHICLE_TYPE_NOT_FOUND,
+          'Loại xe không tồn tại',
         );
       }
 
-      const upcoming = await this.repository.findUpcomingSapChayTrips(id, 5);
-      if (upcoming.total > 0) {
-        const codes = upcoming.ma_chuyen.map((maChuyen) => `#${maChuyen}`).join(', ');
+      if (await this.repository.plateExists(plate, id, connection)) {
         throw new AppError(
           HTTP_STATUS.CONFLICT,
-          ERROR_CODES.VEHICLE_IN_USE,
-          `Xe đang được phân công cho ${upcoming.total} chuyến sắp chạy (${codes}). Vui lòng đổi sang xe khác hoặc hủy các chuyến này trước khi chuyển sang Bảo dưỡng.`,
+          ERROR_CODES.VEHICLE_PLATE_EXISTS,
+          'Biển số xe đã tồn tại',
         );
       }
-    }
 
-    if (!(await this.repository.vehicleTypeExists(input.ma_loai_xe))) {
-      throw new AppError(
-        HTTP_STATUS.UNPROCESSABLE_ENTITY,
-        ERROR_CODES.VEHICLE_TYPE_NOT_FOUND,
-        'Loại xe không tồn tại',
-      );
-    }
+      if (requestedType !== currentType) {
+        const trips = await this.repository.findLayoutObligations(id, connection);
+        if (trips.some(trip => trip.committed)) this.rejectTypeChange();
+        if (trips.length) {
+          const seats = (await this.layout.findSeatLayout(currentType, connection)).map(seat => seat.ky_hieu_ghe);
+          for (const trip of trips) {
+            if (await this.holds.hasLiveSeatLocks(trip.tripId, seats)) this.rejectTypeChange();
+          }
+        }
+      }
 
-    if (await this.repository.plateExists(plate, id)) {
-      throw new AppError(
-        HTTP_STATUS.CONFLICT,
-        ERROR_CODES.VEHICLE_PLATE_EXISTS,
-        'Biển số xe đã tồn tại',
-      );
-    }
+      const update: CreateVehicleInput = {
+        ma_loai_xe: requestedType,
+        bien_so_xe: plate,
+        hang_san_xuat: input.hang_san_xuat?.trim() || null,
+        trang_thai: status,
+      };
 
-    const update: CreateVehicleInput = {
-      ma_loai_xe: input.ma_loai_xe,
-      bien_so_xe: plate,
-      hang_san_xuat: input.hang_san_xuat?.trim() || null,
-      trang_thai: status,
-    };
+      await this.repository.update(id, update, connection);
+      const saved = await this.repository.findById(id, connection);
+      if (!saved) throw new Error('Updated vehicle could not be reloaded');
+      return saved;
+    }, { isolation: 'READ COMMITTED' });
+  }
 
-    await this.repository.update(id, update);
-    return this.getById(id);
+  private rejectTypeChange(): never {
+    throw new AppError(
+      HTTP_STATUS.CONFLICT,
+      ERROR_CODES.VEHICLE_IN_USE,
+      'Không thể đổi loại xe vì xe đang được gán cho chuyến có vé hoặc ghế đang giữ.',
+    );
   }
 
   public async delete(id: number): Promise<void> {

@@ -5,7 +5,6 @@ const statusValues = [...VEHICLE_STATUSES];
 const technicalStatusValues = [...VEHICLE_TECHNICAL_STATUSES];
 
 const vehicleBodyValidators: ValidationChain[] = [
-  body('ma_loai_xe').isInt({ min: 1 }).withMessage('Loại xe không hợp lệ').toInt(),
   body('bien_so_xe')
     .trim()
     .isLength({ min: 4, max: 20 })
@@ -31,10 +30,17 @@ export const listVehiclesValidators: ValidationChain[] = [
   query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
 ];
 
-export const createVehicleValidators: ValidationChain[] = vehicleBodyValidators;
+function vehicleTypeValidator(optional = false): ValidationChain {
+  const field = body('ma_loai_xe');
+  if (optional) field.optional();
+  return field.isInt({ min: 1 }).withMessage('Loại xe không hợp lệ').toInt();
+}
+
+export const createVehicleValidators: ValidationChain[] = [vehicleTypeValidator(), ...vehicleBodyValidators];
 
 export const updateVehicleValidators: ValidationChain[] = [
   param('id').isInt({ min: 1 }).withMessage('ID không hợp lệ').toInt(),
+  vehicleTypeValidator(true),
   ...vehicleBodyValidators,
 ];
 

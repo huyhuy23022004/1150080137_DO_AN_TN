@@ -19,11 +19,16 @@ vi.mock('@/features/routes/hooks', () => ({
   }),
 }));
 
+const saleWindow = vi.hoisted(() => ({
+  status: 'SAP_CHAY', departure_ms: 1_860_000, server_time_ms: 0, closes_at_ms: 60_000,
+}));
+
 vi.mock('../hooks', () => ({
   useCounterTrips: () => ({
     data: [
       {
         ma_chuyen: 101,
+        booking_window: saleWindow,
         ma_tuyen: 1,
         ten_tuyen: 'Sai Gon - Da Lat',
         tinh_di: 'TP.HCM',
@@ -158,12 +163,51 @@ vi.mock('../hooks', () => ({
 }));
 
 vi.mock('@/lib/socket', () => ({
-  holdSeats: vi.fn().mockResolvedValue({ can_extend: true }),
-  releaseSeats: vi.fn().mockResolvedValue(undefined),
+  holdSeats: vi.fn().mockResolvedValue({ can_extend: true, hold_id: 'new_hold_001' }),
+  releaseSeats: vi.fn().mockResolvedValue(['A01']),
   extendSeats: vi.fn().mockResolvedValue({ can_extend: false }),
 }));
 
 describe('CounterPage', () => {
+  it('BUG-012: vẫn tra cứu được chuyến đã đóng bán nhưng không giữ thêm ghế', async () => {
+    const user = userEvent.setup();
+    saleWindow.server_time_ms = 61_000;
+    try {
+      renderWithProviders(<CounterPage />);
+      fireEvent.mouseDown(screen.getAllByRole('combobox')[1]!);
+      await user.click(await screen.findByText(/07:00/));
+      const seat = await screen.findByRole('button', { name: 'A01' });
+      expect(seat).toBeDisabled();
+      expect(screen.getByText(/ngừng nhận đặt vé/i)).toBeInTheDocument();
+    } finally {
+      saleWindow.server_time_ms = 0;
+    }
+  });
+
+  it('BUG-012: đúng mốc còn bán, sau mốc chặn tạo đơn nhưng vẫn nhả được ghế', async () => {
+    const user = userEvent.setup();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    try {
+      renderWithProviders(<CounterPage />);
+      fireEvent.mouseDown(screen.getAllByRole('combobox')[1]!);
+      await user.click(await screen.findByText(/07:00/));
+      const seat = await screen.findByRole('button', { name: 'A01' });
+      clock.mockReturnValue(160_000);
+      await user.click(seat);
+      const submit = screen.getByRole('button', { name: /Xác nhận tạo đơn/ });
+      await waitFor(() => expect(submit).toBeEnabled());
+      clock.mockReturnValue(160_001);
+      fireEvent.focus(window);
+      await waitFor(() => expect(submit).toBeDisabled());
+      expect(seat).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'B01' })).toBeDisabled();
+      await user.click(seat);
+      expect(releaseSeats).toHaveBeenCalledWith(101, ['A01'], expect.any(String), { A01: 'new_hold_001' });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('renders the counter shell and realtime status', () => {
     renderWithProviders(<CounterPage />);
 
@@ -210,7 +254,7 @@ describe('CounterPage', () => {
     await user.click(seat);
 
     await waitFor(() => {
-      expect(releaseSeats).toHaveBeenCalledWith(101, ['A01'], expect.any(String));
+      expect(releaseSeats).toHaveBeenCalledWith(101, ['A01'], expect.any(String), { A01: 'new_hold_001' });
     });
   });
 });

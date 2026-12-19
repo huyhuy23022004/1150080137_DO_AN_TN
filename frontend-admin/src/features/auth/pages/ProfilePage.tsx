@@ -1,6 +1,7 @@
 import { App, Button, Card, Descriptions, Form, Input, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { sessionSignal } from '@/api/session';
 import { authApi } from '@/api/endpoints/auth';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { formatDateTime } from '@/lib/format';
@@ -26,9 +27,11 @@ export function ProfilePage() {
     setSubmitting(true);
 
     try {
+      const session = sessionSignal();
       const result = await authApi.changePassword(values);
+      if (session.aborted) return;
       message.success(result);
-      await logout();
+      void logout();
       navigate('/login', { replace: true });
     } catch (error) {
       message.error(

@@ -3,7 +3,7 @@ import { isRoleName, TOKEN_TYPE, type RoleName } from '../../common/constants';
 import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
 import { HTTP_STATUS } from '../../common/http-status';
-import type { AuthUserRecord } from './auth.types';
+import type { AuthUserRecord, PublicUser } from './auth.types';
 
 export interface TokenSettings {
   accessSecret: string;
@@ -12,10 +12,12 @@ export interface TokenSettings {
   refreshTtlSeconds: number;
   issuer: string;
   audience: string;
+  resolveAccess?: (claims: AccessTokenClaims) => Promise<AuthorizedAccess>;
 }
 
 export interface AccessTokenClaims extends JwtPayload {
   sub: string;
+  sid?: string;
   type: typeof TOKEN_TYPE.ACCESS;
   ten_vai_tro: RoleName;
   ma_chi_nhanh: number | null;
@@ -23,8 +25,13 @@ export interface AccessTokenClaims extends JwtPayload {
   ho_va_ten: string;
 }
 
+export interface AuthorizedAccess extends AccessTokenClaims {
+  profile?: PublicUser;
+}
+
 export interface RefreshTokenClaims extends JwtPayload {
   sub: string;
+  sid?: string;
   type: typeof TOKEN_TYPE.REFRESH;
   jti: string;
 }
@@ -60,10 +67,11 @@ export class TokenService {
     return this.settings.accessTtlSeconds;
   }
 
-  public signAccessToken(user: AuthUserRecord): string {
+  public signAccessToken(user: AuthUserRecord, sid?: string): string {
     return jwt.sign(
       {
         type: TOKEN_TYPE.ACCESS,
+        sid,
         ten_vai_tro: user.ten_vai_tro,
         ma_chi_nhanh: user.ma_chi_nhanh,
         tinh_thanh_chi_nhanh: user.tinh_thanh_chi_nhanh ?? null,
@@ -80,8 +88,8 @@ export class TokenService {
     );
   }
 
-  public signRefreshToken(userId: string, jti: string): string {
-    return jwt.sign({ type: TOKEN_TYPE.REFRESH }, this.settings.refreshSecret, {
+  public signRefreshToken(userId: string, jti: string, sid?: string): string {
+    return jwt.sign({ type: TOKEN_TYPE.REFRESH, sid }, this.settings.refreshSecret, {
       subject: userId,
       jwtid: jti,
       issuer: this.settings.issuer,
@@ -89,6 +97,12 @@ export class TokenService {
       expiresIn: this.settings.refreshTtlSeconds,
       algorithm: 'HS256',
     });
+  }
+
+  public async authorizeAccess(token: string): Promise<AuthorizedAccess> {
+    const claims = this.verifyAccessToken(token);
+    if (!this.settings.resolveAccess) throw invalidToken();
+    return this.settings.resolveAccess(claims);
   }
 
   public verifyAccessToken(token: string): AccessTokenClaims {

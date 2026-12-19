@@ -32,6 +32,14 @@ export function createTripRouter(service: TripService, authenticate: RequestHand
     ...validate(exportTripsValidators),
     controller.exportExcel,
   );
+  router.get(
+    '/export-pdf',
+    authenticate,
+    attachBranchScope,
+    requireRoles(...MANAGEMENT_ROLES),
+    ...validate(exportTripsValidators),
+    controller.exportPdf,
+  );
   router.post(
     '/:id/cancel',
     authenticate,

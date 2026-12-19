@@ -28,7 +28,7 @@ import type { AppStackParamList } from '../../navigation/types';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { selectCurrentUser } from '../../store/authSlice';
 import { loadMoreTrips, searchTrips, selectTrips } from '../../store/tripsSlice';
-import { colors, radius, spacing } from '../../theme/colors';
+import { colors, radius, spacing, typography } from '../../theme/colors';
 import type { RouteSummary } from '../../types/route';
 import type { Trip } from '../../types/trip';
 import { nextDays, toVietnamDateString } from '../../utils/datetime';
@@ -117,7 +117,7 @@ function TripCard({ trip, onPress }: { trip: Trip; onPress: () => void }) {
         </View>
 
         <View style={styles.routeColumn}>
-          <Text style={styles.routeText} numberOfLines={1}>
+          <Text style={styles.routeText}>
             {trip.tinh_di}
           </Text>
           <View style={styles.routeLine}>
@@ -125,7 +125,7 @@ function TripCard({ trip, onPress }: { trip: Trip; onPress: () => void }) {
             <View style={styles.routeDash} />
             <Ionicons name="arrow-forward" size={13} color={colors.brand} />
           </View>
-          <Text style={styles.routeText} numberOfLines={1}>
+          <Text style={styles.routeText}>
             {trip.tinh_den}
           </Text>
           <Text style={styles.duration}>
@@ -133,10 +133,6 @@ function TripCard({ trip, onPress }: { trip: Trip; onPress: () => void }) {
           </Text>
         </View>
 
-        <View style={styles.priceColumn}>
-          <Text style={styles.price}>{formatCurrency(trip.gia_ve_co_ban)}</Text>
-          <Text style={styles.priceLabel}>giá từ</Text>
-        </View>
       </View>
 
       <View style={styles.tripFooter}>
@@ -148,10 +144,17 @@ function TripCard({ trip, onPress }: { trip: Trip; onPress: () => void }) {
           <Ionicons name="card-outline" size={14} color={colors.muted} />
           <Text style={styles.metaText}>{trip.bien_so_xe}</Text>
         </View>
+      </View>
+
+      <View style={styles.priceRow}>
         <View style={[styles.seatChip, soldOut ? styles.seatChipSoldOut : null]}>
           <Text style={[styles.seatText, soldOut ? styles.seatTextSoldOut : null]}>
             {soldOut ? 'Hết ghế' : `${trip.so_ghe_trong} ghế trống`}
           </Text>
+        </View>
+        <View style={styles.priceColumn}>
+          <Text style={styles.priceLabel}>Giá từ</Text>
+          <Text style={styles.price}>{formatCurrency(trip.gia_ve_co_ban)}</Text>
         </View>
       </View>
     </Pressable>
@@ -190,7 +193,7 @@ function PopularRouteCard({
         </View>
       </View>
 
-      <Text style={styles.routeCardTitle} numberOfLines={2}>
+      <Text style={styles.routeCardTitle}>
         {route.tinh_di} → {route.tinh_den}
       </Text>
 
@@ -382,42 +385,26 @@ export function SearchScreen() {
       refreshing={trips.status === 'loading' && trips.items.length > 0}
       onRefresh={() => runSearch()}
     >
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
 
       <View style={styles.heroBand}>
-        <View style={styles.heroGlowLarge} />
-        <View style={styles.heroGlowSmall} />
-
         <View style={[styles.hero, { paddingTop: insets.top + spacing.md }]}>
           <View style={styles.heroTop}>
             <View style={styles.heroBrand}>
-              <BrandMark subtitle="Xe khách liên tỉnh" light />
+              <BrandMark compact subtitle="Xe khách liên tỉnh" />
             </View>
-            <AccountQuickActions light />
+            <AccountQuickActions />
           </View>
 
           <View style={styles.heroCopy}>
-            <Text style={styles.heroGreeting} numberOfLines={1}>
+            <Text style={styles.heroGreeting}>
               Xin chào, {displayName}
             </Text>
             <Text style={styles.heroTitle}>Đi đâu hôm nay?</Text>
-            <Text style={styles.heroSubtitle}>
-              Tuyến cố định TP.HCM ↔ Lâm Đồng, Khánh Hòa, Cần Thơ, Bà Rịa - Vũng Tàu.
-            </Text>
           </View>
         </View>
 
         <View style={styles.searchCard}>
-          <View style={styles.searchHeading}>
-            <View style={styles.searchHeadingIcon}>
-              <Ionicons name="search" size={18} color={colors.brand} />
-            </View>
-            <View style={styles.searchHeadingText}>
-              <Text style={styles.searchTitle}>Tìm chuyến xe</Text>
-              <Text style={styles.searchSubtitle}>Chọn tuyến và ngày khởi hành</Text>
-            </View>
-          </View>
-
           <View style={styles.locationRow}>
             <View style={styles.locationFields}>
               <ProvincePicker
@@ -438,9 +425,6 @@ export function SearchScreen() {
                 onChange={setTo}
                 testID="search-to"
               />
-              <Text style={styles.provinceHint}>
-                Chọn từ danh sách tỉnh Mikey Bus khai thác để tránh sai chính tả.
-              </Text>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -531,6 +515,69 @@ export function SearchScreen() {
         ) : null}
       </View>
 
+      <View
+        style={[styles.section, styles.resultsSection]}
+        onLayout={(event) => {
+          resultsOffset.current = event.nativeEvent.layout.y;
+        }}
+      >
+        <View style={styles.resultsHeader}>
+          <View style={styles.resultsHeading}>
+            <Text style={styles.resultsTitle}>Chuyến xe phù hợp</Text>
+            <Text style={styles.resultsSubtitle}>
+              {trips.lastQuery.ngay ? formatDateChip(trips.lastQuery.ngay) : 'Tất cả ngày'} · {trips.meta.total} chuyến
+            </Text>
+          </View>
+          {trips.status === 'loading' ? (
+            <ActivityIndicator size="small" color={colors.brand} />
+          ) : null}
+        </View>
+
+        {trips.error && trips.items.length > 0 ? <InlineNotice tone="error" message={trips.error} /> : null}
+
+        {trips.loadMoreError ? <InlineNotice tone="error" message={trips.loadMoreError} /> : null}
+
+        {trips.items.map((trip) => (
+          <TripCard
+            key={trip.ma_chuyen}
+            trip={trip}
+            onPress={() => navigation.navigate('TripDetail', { tripId: trip.ma_chuyen })}
+          />
+        ))}
+
+        {trips.status === 'loading' && trips.items.length === 0 ? (
+          <LoadingView message="Đang tìm chuyến xe..." />
+        ) : null}
+
+        {trips.status === 'failed' && trips.items.length === 0 ? (
+          <ErrorView
+            message={trips.error ?? 'Không thể tải chuyến xe.'}
+            onRetry={() => executeSearch(trips.lastQuery)}
+          />
+        ) : null}
+
+        {showEmpty ? (
+          <EmptyView
+            title="Chưa có chuyến phù hợp"
+            message="Thử đổi điểm đi, điểm đến hoặc chọn một ngày khác."
+          />
+        ) : null}
+
+        {trips.status === 'succeeded' && trips.meta.page < trips.meta.total_pages ? (
+          <Button
+            title="Xem thêm chuyến"
+            variant="secondary"
+            loading={trips.isLoadingMore}
+            onPress={() => {
+              if (trips.searchRequestId) {
+                void dispatch(loadMoreTrips(trips.searchRequestId));
+              }
+            }}
+            style={styles.loadMoreButton}
+          />
+        ) : null}
+      </View>
+
       <View style={styles.section}>
         <SectionHeading
           title="Cam kết dịch vụ"
@@ -576,67 +623,6 @@ export function SearchScreen() {
           ))}
         </View>
       </View>
-
-      <View
-        style={[styles.section, styles.resultsSection]}
-        onLayout={(event) => {
-          resultsOffset.current = event.nativeEvent.layout.y;
-        }}
-      >
-        <View style={styles.resultsHeader}>
-          <View style={styles.resultsHeading}>
-            <Text style={styles.resultsTitle}>Chuyến xe phù hợp</Text>
-            <Text style={styles.resultsSubtitle}>
-              {formatDateChip(departureDate)} · {trips.meta.total} chuyến
-            </Text>
-          </View>
-          {trips.status === 'loading' ? (
-            <ActivityIndicator size="small" color={colors.brand} />
-          ) : null}
-        </View>
-
-        {trips.error ? <InlineNotice tone="error" message={trips.error} /> : null}
-
-        {trips.loadMoreError ? <InlineNotice tone="error" message={trips.loadMoreError} /> : null}
-
-        {trips.items.map((trip) => (
-          <TripCard
-            key={trip.ma_chuyen}
-            trip={trip}
-            onPress={() => navigation.navigate('TripDetail', { tripId: trip.ma_chuyen })}
-          />
-        ))}
-
-        {trips.status === 'loading' && trips.items.length === 0 ? (
-          <LoadingView message="Đang tìm chuyến xe..." />
-        ) : null}
-
-        {trips.status === 'failed' && trips.items.length === 0 ? (
-          <ErrorView
-            message={trips.error ?? 'Không thể tải chuyến xe.'}
-            onRetry={() => runSearch()}
-          />
-        ) : null}
-
-        {showEmpty ? (
-          <EmptyView
-            title="Chưa có chuyến phù hợp"
-            message="Thử đổi điểm đi, điểm đến hoặc chọn một ngày khác."
-          />
-        ) : null}
-
-        {trips.meta.page < trips.meta.total_pages ? (
-          <Button
-            title="Xem thêm chuyến"
-            variant="secondary"
-            loading={trips.isLoadingMore}
-            onPress={() => {
-              void dispatch(loadMoreTrips());
-            }}
-            style={styles.loadMoreButton}
-          />
-        ) : null}
-      </View>
     </Screen>
   );
 }
@@ -647,31 +633,7 @@ const styles = StyleSheet.create({
     gap: spacing.xl,
   },
   heroBand: {
-    backgroundColor: colors.brand,
-    overflow: 'hidden',
-    paddingBottom: spacing.lg,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-  },
-  heroGlowLarge: {
-    position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: radius.pill,
-    backgroundColor: colors.brandBright,
-    opacity: 0.24,
-    top: 0,
-    right: 0,
-  },
-  heroGlowSmall: {
-    position: 'absolute',
-    width: 120,
-    height: 120,
-    borderRadius: radius.pill,
-    backgroundColor: colors.brandBright,
-    opacity: 0.16,
-    top: 160,
-    left: 0,
+    backgroundColor: colors.background,
   },
   hero: {
     paddingHorizontal: spacing.lg,
@@ -689,64 +651,24 @@ const styles = StyleSheet.create({
   },
   heroCopy: {
     gap: spacing.xs,
-    paddingBottom: spacing.sm,
   },
   heroGreeting: {
-    color: 'rgba(255,255,255,0.9)',
-    fontSize: 14,
-    fontWeight: '700',
+    ...typography.caption,
   },
   heroTitle: {
-    color: colors.white,
-    fontSize: 30,
-    fontWeight: '900',
+    color: colors.text,
+    fontSize: 26,
+    fontWeight: '800',
     letterSpacing: -0.4,
-  },
-  heroSubtitle: {
-    color: 'rgba(255,255,255,0.9)',
-    fontSize: 14,
-    lineHeight: 21,
-    maxWidth: 340,
   },
   searchCard: {
     marginHorizontal: spacing.lg,
-    marginTop: spacing.lg,
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: spacing.lg,
     gap: spacing.lg,
-    shadowColor: '#101828',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.18,
-    shadowRadius: 24,
-    elevation: 8,
-  },
-  searchHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  searchHeadingIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.brandSoft,
-  },
-  searchHeadingText: {
-    flex: 1,
-    gap: 2,
-  },
-  searchTitle: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  searchSubtitle: {
-    color: colors.muted,
-    fontSize: 13,
-    lineHeight: 19,
+    borderColor: colors.border,
+    borderWidth: 1,
   },
   locationRow: {
     flexDirection: 'row',
@@ -759,8 +681,8 @@ const styles = StyleSheet.create({
   },
   swapButton: {
     marginTop: 24,
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: radius.pill,
     backgroundColor: colors.brandSoft,
     alignItems: 'center',
@@ -770,20 +692,17 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   fieldLabel: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
-  },
-  provinceHint: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: colors.muted,
   },
   dateList: {
     gap: spacing.sm,
     paddingRight: spacing.sm,
   },
   dateChip: {
+    minHeight: 48,
+    justifyContent: 'center',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderRadius: radius.pill,
@@ -796,7 +715,7 @@ const styles = StyleSheet.create({
     borderColor: colors.brand,
   },
   dateText: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '600',
     color: colors.muted,
   },
@@ -811,13 +730,13 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   sectionTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
   },
   sectionSubtitle: {
-    fontSize: 13,
-    lineHeight: 20,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
   },
   sectionNotice: {
@@ -831,8 +750,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   routesStateText: {
+    flexShrink: 1,
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 16,
   },
   routeList: {
     paddingHorizontal: spacing.lg,
@@ -866,6 +786,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   routeTag: {
+    flexShrink: 1,
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
     borderRadius: radius.pill,
@@ -876,7 +797,7 @@ const styles = StyleSheet.create({
   },
   routeTagText: {
     color: colors.muted,
-    fontSize: 11,
+    fontSize: 16,
     fontWeight: '700',
   },
   routeTagTextSelected: {
@@ -885,8 +806,8 @@ const styles = StyleSheet.create({
   routeCardTitle: {
     minHeight: 44,
     color: colors.text,
-    fontSize: 17,
-    lineHeight: 22,
+    fontSize: 18,
+    lineHeight: 25,
     fontWeight: '800',
   },
   routeMetaRow: {
@@ -901,8 +822,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   routeMetaText: {
+    flexShrink: 1,
     color: colors.muted,
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '600',
   },
   routeCardFooter: {
@@ -915,8 +837,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   routeAction: {
+    flexShrink: 1,
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700',
   },
   routeActionSelected: {
@@ -948,14 +871,14 @@ const styles = StyleSheet.create({
   },
   serviceTitle: {
     color: colors.text,
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 16,
+    lineHeight: 22,
     fontWeight: '800',
   },
   serviceDescription: {
     color: colors.muted,
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 16,
+    lineHeight: 22,
   },
   officeCard: {
     marginHorizontal: spacing.lg,
@@ -989,14 +912,14 @@ const styles = StyleSheet.create({
   },
   officeName: {
     color: colors.text,
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 16,
+    lineHeight: 22,
     fontWeight: '800',
   },
   officeAddress: {
     color: colors.muted,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 15,
+    lineHeight: 21,
   },
   officePhoneRow: {
     flexDirection: 'row',
@@ -1005,8 +928,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   officePhone: {
+    flexShrink: 1,
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700',
   },
   resultsSection: {
@@ -1022,12 +946,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   resultsTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
   },
   resultsSubtitle: {
-    fontSize: 13,
+    fontSize: 15,
     color: colors.muted,
     marginTop: 2,
   },
@@ -1047,6 +971,7 @@ const styles = StyleSheet.create({
   },
   tripTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.md,
   },
@@ -1055,20 +980,21 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   timeText: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.text,
+    ...typography.title,
+    fontSize: 24,
+    fontVariant: ['tabular-nums'],
   },
   timeSub: {
-    fontSize: 13,
+    fontSize: 15,
     color: colors.muted,
   },
   routeColumn: {
-    flex: 1,
+    flexBasis: 130,
+    flexGrow: 1,
     gap: 2,
   },
   routeText: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
@@ -1090,21 +1016,26 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
   },
   duration: {
-    fontSize: 12,
+    fontSize: 15,
     color: colors.muted,
     marginTop: 2,
   },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
   priceColumn: {
-    alignItems: 'flex-end',
-    gap: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    alignItems: 'baseline',
   },
-  price: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.brand,
-  },
+  price: typography.amount,
   priceLabel: {
-    fontSize: 11,
+    fontSize: 14,
     color: colors.muted,
   },
   tripFooter: {
@@ -1122,11 +1053,11 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   metaText: {
-    fontSize: 12,
+    flexShrink: 1,
+    fontSize: 15,
     color: colors.muted,
   },
   seatChip: {
-    marginLeft: 'auto',
     backgroundColor: colors.successSoft,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.sm,
@@ -1136,7 +1067,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.dangerSoft,
   },
   seatText: {
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.success,
   },
@@ -1144,3 +1075,4 @@ const styles = StyleSheet.create({
     color: colors.danger,
   },
 });
+

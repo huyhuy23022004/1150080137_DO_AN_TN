@@ -3,6 +3,9 @@ import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
 import { getDuplicateField, isDuplicateEntryError } from '../../common/errors/db-errors';
 import { HTTP_STATUS } from '../../common/http-status';
+import type { DbExecutor } from '../../db/types';
+import type { SessionAccess } from '../auth/session-access';
+import { BRANCH_REQUIRED_ROLES } from '../../common/branch-scope';
 import { withTransaction } from '../../db/transaction';
 import { normalizeVietnamesePhone, isValidVietnamesePhone } from '../../utils/phone';
 import type { PasswordService } from '../../utils/password';
@@ -10,6 +13,7 @@ import { buildPaginationMeta, resolvePagination } from '../../utils/pagination';
 import type {
   CreateUserInput,
   RoleRecord,
+  UpdateUserInput,
   UserListFilters,
   UserRecord,
   UserRepositoryPort,
@@ -45,13 +49,6 @@ const BRANCH_MANAGER_ROLES: readonly RoleName[] = [
   ROLES.DIEU_HANH,
   ROLES.TAI_XE,
   ROLES.KHACH_HANG,
-];
-
-const BRANCH_REQUIRED_ROLES: readonly RoleName[] = [
-  ROLES.QUAN_LY_CHI_NHANH,
-  ROLES.NHAN_VIEN_PHONG_VE,
-  ROLES.DIEU_HANH,
-  ROLES.TAI_XE,
 ];
 
 function normalizeStatus(value: string | undefined): AccountStatus {
@@ -112,6 +109,7 @@ export class UserService {
   public constructor(
     private readonly repository: UserRepositoryPort,
     private readonly passwordService: PasswordService,
+    private readonly sessions?: SessionAccess,
   ) {}
 
   public async list(
@@ -324,27 +322,14 @@ export class UserService {
     }
 
     try {
-      return await withTransaction(async (connection) => {
-        await this.repository.update(
-          id,
-          {
-            ma_vai_tro: role.ma_vai_tro,
-            ma_chi_nhanh: branchId,
-            ho_va_ten: input.ho_va_ten.trim(),
-            so_dien_thoai: phone,
-            email,
-            trang_thai_tai_khoan: status,
-          },
-          connection,
-        );
-
-        const updated = await this.repository.findById(id, connection);
-        if (!updated) {
-          throw new Error('User was updated but could not be reloaded');
-        }
-
-        return this.toPublicUser(updated);
-      });
+      return await this.updateLocked(id, scope, () => ({
+        ma_vai_tro: role.ma_vai_tro,
+        ma_chi_nhanh: branchId,
+        ho_va_ten: input.ho_va_ten.trim(),
+        so_dien_thoai: phone,
+        email,
+        trang_thai_tai_khoan: status,
+      }));
     } catch (error) {
       const duplicate = duplicateUserError(error);
       if (duplicate) {
@@ -362,7 +347,6 @@ export class UserService {
     actorId?: string,
   ): Promise<UserRecord> {
     const scope = normalizeScope(scopeValue);
-    const existing = await this.findWithScope(id, scope);
     const status = normalizeStatus(statusValue);
 
     if (status === ACCOUNT_STATUS.KHOA && actorId !== undefined && actorId === id) {
@@ -373,22 +357,35 @@ export class UserService {
       );
     }
 
-    await withTransaction(async (connection) => {
-      await this.repository.update(
-        id,
-        {
-          ma_vai_tro: existing.ma_vai_tro,
-          ma_chi_nhanh: existing.ma_chi_nhanh,
-          ho_va_ten: existing.ho_va_ten,
-          so_dien_thoai: existing.so_dien_thoai,
-          email: existing.email,
-          trang_thai_tai_khoan: status,
-        },
-        connection,
-      );
-    });
+    return this.updateLocked(id, scope, (existing) => ({
+      ma_vai_tro: existing.ma_vai_tro,
+      ma_chi_nhanh: existing.ma_chi_nhanh,
+      ho_va_ten: existing.ho_va_ten,
+      so_dien_thoai: existing.so_dien_thoai,
+      email: existing.email,
+      trang_thai_tai_khoan: status,
+    }));
+  }
 
-    return this.getById(id, scope);
+  private async updateLocked(
+    id: string,
+    scope: UserServiceScope,
+    build: (current: UserWithPassword) => UpdateUserInput,
+  ): Promise<UserRecord> {
+    const { user, changed, marker } = await withTransaction(async (connection) => {
+      const current = await this.findWithScope(id, scope, connection);
+      const values = build(current);
+      const changed = current.ma_vai_tro !== values.ma_vai_tro ||
+        current.ma_chi_nhanh !== values.ma_chi_nhanh ||
+        current.trang_thai_tai_khoan !== values.trang_thai_tai_khoan;
+      const marker = changed && this.sessions ? await this.sessions.prepareChange(current) : null;
+      await this.repository.update(id, values, connection);
+      const updated = await this.repository.findById(id, connection);
+      if (!updated) throw new Error('User was updated but could not be reloaded');
+      return { user: this.toPublicUser(updated), changed, marker };
+    });
+    if (changed) await this.sessions?.committed(user.ma_nguoi_dung, marker);
+    return user;
   }
 
   public async resetPassword(
@@ -407,7 +404,7 @@ export class UserService {
 
   public async delete(id: string, scopeValue?: UserServiceScope, actorId?: string): Promise<void> {
     const scope = normalizeScope(scopeValue);
-    await this.findWithScope(id, scope);
+    const existing = await this.findWithScope(id, scope);
 
     if (actorId !== undefined && actorId === id) {
       throw new AppError(
@@ -433,10 +430,11 @@ export class UserService {
         'Không tìm thấy người dùng',
       );
     }
+    await this.sessions?.committed(existing.ma_nguoi_dung, null);
   }
 
-  private async findWithScope(id: string, scope: UserServiceScope): Promise<UserWithPassword> {
-    const user = await this.repository.findById(id);
+  private async findWithScope(id: string, scope: UserServiceScope, connection?: DbExecutor): Promise<UserWithPassword> {
+    const user = await this.repository.findById(id, connection, !!connection);
     if (!user) {
       throw new AppError(
         HTTP_STATUS.NOT_FOUND,

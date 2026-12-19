@@ -1,5 +1,7 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/database';
+import { withTransaction } from '../../db/transaction';
+import type { SeatLockTripRecord } from '../seat-locks/seat-locks.types';
 import type { DbExecutor } from '../../db/types';
 import { toIsoUtc } from '../../utils/datetime';
 import type { RouteStopRecord, StopType } from '../routes/routes.types';
@@ -137,8 +139,9 @@ const TRIP_SELECT = `
       FROM \`chi_tiet_ve\` ct2
       INNER JOIN \`don_dat_ve\` d2 ON d2.\`ma_don_ve\` = ct2.\`ma_don_ve\`
       WHERE ct2.\`ma_chuyen\` = c.\`ma_chuyen\`
-        AND ct2.\`trang_thai_ve\` IN ('HIEU_LUC', 'DA_HOAN_TIEN')
-        AND d2.\`trang_thai_don\` IN ('DA_THANH_TOAN', 'DA_HUY')
+        AND ct2.\`trang_thai_ve\` = 'HIEU_LUC'
+        AND d2.\`trang_thai_don\` = 'DA_THANH_TOAN'
+        AND c.\`trang_thai\` <> 'HUY'
     ) AS \`doanh_thu\`,
     (
       SELECT COUNT(*)
@@ -338,6 +341,27 @@ export class TripRepository implements TripRepositoryPort {
     return row ? mapTrip(row) : null;
   }
 
+  public async withSeatLayoutLock<T>(
+    id: number, work: (trip: SeatLockTripRecord | null, executor: DbExecutor) => Promise<T>,
+  ): Promise<T> {
+    return withTransaction(async connection => {
+      const [rows] = await connection.execute<RowDataPacket[]>(
+        `SELECT c.ma_chuyen, c.gia_ve_co_ban, c.trang_thai, c.thoi_gian_xuat_ben, x.ma_loai_xe
+           FROM chuyen_xe c JOIN xe x ON x.ma_xe = c.ma_xe
+          WHERE c.ma_chuyen = ? FOR UPDATE OF c, x`,
+        [id],
+      );
+      const row = rows[0];
+      return work(row ? {
+        ma_chuyen: Number(row.ma_chuyen),
+        ma_loai_xe: Number(row.ma_loai_xe),
+        gia_ve_co_ban: String(row.gia_ve_co_ban),
+        trang_thai: String(row.trang_thai),
+        thoi_gian_xuat_ben: toIsoUtc(row.thoi_gian_xuat_ben) ?? '',
+      } : null, connection);
+    }, { retries: 0 });
+  }
+
   public async lockTripRow(id: number, executor: DbExecutor): Promise<TripRecord | null> {
     const [rows] = await executor.execute<RowDataPacket[]>(
       'SELECT `ma_chuyen` FROM `chuyen_xe` WHERE `ma_chuyen` = ? LIMIT 1 FOR UPDATE',
@@ -485,8 +509,8 @@ export class TripRepository implements TripRepositoryPort {
     );
   }
 
-  public async updateStatus(id: number, status: TripStatus): Promise<void> {
-    await pool.execute('UPDATE `chuyen_xe` SET `trang_thai` = ? WHERE `ma_chuyen` = ?', [
+  public async updateStatus(id: number, status: TripStatus, executor: DbExecutor): Promise<void> {
+    await executor.execute('UPDATE `chuyen_xe` SET `trang_thai` = ? WHERE `ma_chuyen` = ?', [
       status,
       id,
     ]);
@@ -498,6 +522,20 @@ export class TripRepository implements TripRepositoryPort {
     actorId: string | null,
     executor: DbExecutor,
   ): Promise<TripCancellationResult> {
+    // The trip is locked, so no booking can add tickets. Lock orders before their
+    // tickets and payments, in the same direction as order expiry and VNPAY.
+    const [orders] = await executor.execute<RowDataPacket[]>(
+      `SELECT d.ma_don_ve, d.trang_thai_don
+       FROM don_dat_ve d
+       WHERE d.ma_don_ve IN (SELECT ma_don_ve FROM chi_tiet_ve WHERE ma_chuyen = ?)
+         AND d.trang_thai_don IN ('CHO_THANH_TOAN', 'DA_THANH_TOAN')
+       ORDER BY d.ma_don_ve FOR UPDATE OF d`,
+      [id],
+    );
+    const pendingIds = orders
+      .filter((row) => row.trang_thai_don === 'CHO_THANH_TOAN')
+      .map((row) => String(row.ma_don_ve));
+
     const [ticketRows] = await executor.execute<CancelTicketRow[]>(
       `SELECT ct.\`ky_hieu_ghe\`, ct.\`ma_don_ve\`, d.\`trang_thai_don\`,
               ct.\`trang_thai_ve\`, ct.\`trang_thai_soat_ve\`
@@ -536,14 +574,20 @@ export class TripRepository implements TripRepositoryPort {
       [reason, actorId, id],
     );
 
-    await executor.execute(
-      `UPDATE \`don_dat_ve\` d
-       INNER JOIN \`chi_tiet_ve\` ct ON ct.\`ma_don_ve\` = d.\`ma_don_ve\`
-       SET d.\`trang_thai_don\` = 'DA_HUY'
-       WHERE ct.\`ma_chuyen\` = ?
-         AND d.\`trang_thai_don\` = 'CHO_THANH_TOAN'`,
-      [id],
-    );
+    if (pendingIds.length > 0) {
+      const placeholders = pendingIds.map(() => '?').join(', ');
+      await executor.execute(
+        `UPDATE thanh_toan
+         SET trang_thai = 'THAT_BAI', thoi_gian_thanh_toan = NULL
+         WHERE ma_don_ve IN (${placeholders}) AND trang_thai = 'CHO_XU_LY'`,
+        pendingIds,
+      );
+      await executor.execute(
+        `UPDATE don_dat_ve SET trang_thai_don = 'DA_HUY'
+         WHERE ma_don_ve IN (${placeholders}) AND trang_thai_don = 'CHO_THANH_TOAN'`,
+        pendingIds,
+      );
+    }
 
     await executor.execute(
       `UPDATE \`chuyen_xe\`

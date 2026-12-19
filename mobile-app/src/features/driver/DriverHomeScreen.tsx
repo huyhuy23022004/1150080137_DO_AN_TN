@@ -1,25 +1,27 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { driverApi } from '../../api/endpoints/driver';
-import { getErrorMessage } from '../../api/errors';
+import { normalizeApiError } from '../../api/errors';
 import { AccountQuickActions } from '../../components/AccountQuickActions';
 import { BrandMark } from '../../components/BrandMark';
 import { InlineNotice } from '../../components/InlineNotice';
 import { Screen } from '../../components/Screen';
 import { EmptyView, LoadingView } from '../../components/StatusView';
-import { useAppResume } from '../../hooks/useAppResume';
 import type { AppStackParamList } from '../../navigation/types';
 import { useAppSelector } from '../../store/hooks';
-import { selectCurrentUser } from '../../store/authSlice';
+import { selectAuth } from '../../store/authSlice';
 import { colors, radius, spacing } from '../../theme/colors';
+import type { PublicUser } from '../../types/auth';
 import type { Trip, TripStatus } from '../../types/trip';
 import { formatDateChip, formatTime } from '../../utils/format';
 import { TRIP_STATUS_LABELS } from '../../utils/status';
 
 type Filter = 'ALL' | TripStatus;
+
+const TRIP_REFRESH_MS = 15_000;
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'ALL', label: 'Tất cả' },
@@ -36,43 +38,106 @@ const statusTone: Record<TripStatus, { background: string; foreground: string }>
 };
 
 export function DriverHomeScreen() {
+  const { user, status, isLoggingOut } = useAppSelector(selectAuth);
+  const request = useRef<Promise<void> | null>(null);
+  if (status !== 'authenticated' || isLoggingOut || user?.ten_vai_tro !== 'TAI_XE' ||
+      user.trang_thai_tai_khoan !== 'HOAT_DONG') {
+    return null;
+  }
+
+  return <DriverTripList key={`${user.ma_nguoi_dung}:${user.ma_chi_nhanh}`} user={user} request={request} />;
+}
+
+function DriverTripList({
+  user,
+  request,
+}: {
+  user: PublicUser;
+  request: MutableRefObject<Promise<void> | null>;
+}) {
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
-  const user = useAppSelector(selectCurrentUser);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async (refresh = false) => {
-    if (refresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-
-    setError(null);
-
-    try {
-      const result = await driverApi.listTrips({ limit: 100 });
-      setTrips(result.items);
-    } catch (loadError) {
-      setError(getErrorMessage(loadError));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const hasActiveTrip = useRef(false);
+  const pullToRefresh = useRef<(() => void) | null>(null);
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
-  );
+      let focused = true;
+      let foreground = (AppState.currentState ?? 'active') === 'active';
+      let loadingForFocus = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
 
-  useAppResume(() => {
-    void load(true);
-  });
+      function stopTimer() {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+
+      async function fetchTrips() {
+        try {
+          const { items } = await driverApi.listTrips({ limit: 100 });
+          if (!focused) return;
+          hasActiveTrip.current = items.some((trip) =>
+            trip.trang_thai === 'SAP_CHAY' || trip.trang_thai === 'DANG_CHAY',
+          );
+          setTrips(items);
+          setError(null);
+        } catch (loadError) {
+          if (!focused) return;
+          const failure = normalizeApiError(loadError);
+          if (failure.status === 401 || failure.status === 403) {
+            hasActiveTrip.current = false;
+            setTrips([]);
+          }
+          setError(failure.message);
+        } finally {
+          if (focused) {
+            setLoading(false);
+            setRefreshing(false);
+          }
+        }
+      }
+
+      async function load(manual = false) {
+        if (!focused || !foreground || loadingForFocus) return;
+        loadingForFocus = true;
+        stopTimer();
+        try {
+          // Let a request from the previous focus or driver settle before starting another.
+          if (request.current) await request.current;
+          if (!focused || !foreground) return;
+          setRefreshing(manual);
+          request.current = fetchTrips().finally(() => { request.current = null; });
+          await request.current;
+        } finally {
+          loadingForFocus = false;
+          if (focused && foreground && hasActiveTrip.current) {
+            timer = setTimeout(() => void load(), TRIP_REFRESH_MS);
+          }
+        }
+      }
+
+      pullToRefresh.current = () => void load(true);
+      const subscription = AppState.addEventListener('change', (state) => {
+        const nextForeground = state === 'active';
+        if (foreground === nextForeground) return;
+        foreground = nextForeground;
+        if (foreground) void load();
+        else stopTimer();
+      });
+      void load();
+
+      return () => {
+        focused = false;
+        pullToRefresh.current = null;
+        stopTimer();
+        subscription.remove();
+      };
+    }, [request]),
+  );
 
   const counts = useMemo(
     () => ({
@@ -95,9 +160,10 @@ export function DriverHomeScreen() {
   return (
     <Screen
       scroll
+      testID="driver-trip-list"
       contentContainerStyle={styles.content}
       refreshing={refreshing}
-      onRefresh={() => void load(true)}
+      onRefresh={() => pullToRefresh.current?.()}
     >
       <View style={styles.topBar}>
         <View style={styles.topBarBrand}>
@@ -137,12 +203,12 @@ export function DriverHomeScreen() {
 
         <Pressable
           accessibilityRole="button"
-          onPress={() => navigation.navigate('DriverScan', {})}
+          onPress={() => navigation.navigate('DriverScan', { mode: 'all' })}
           style={({ pressed }) => [styles.scanButton, pressed ? styles.pressed : null]}
         >
-          <Ionicons name="qr-code-outline" size={22} color={colors.brandDark} />
+          <Ionicons name="qr-code-outline" size={22} color={colors.white} />
           <Text style={styles.scanText}>Quét mã vé lên xe</Text>
-          <Ionicons name="chevron-forward" size={18} color={colors.brandDark} />
+          <Ionicons name="chevron-forward" size={18} color={colors.white} />
         </Pressable>
       </View>
 
@@ -167,6 +233,10 @@ export function DriverHomeScreen() {
         })}
       </View>
 
+      {filtered.length > 0 && (
+        <Text style={styles.metaText}>Ghế đã đặt gồm cả vé đang chờ thanh toán.</Text>
+      )}
+
       {filtered.length === 0 ? (
         <EmptyView
           title="Chưa có chuyến"
@@ -189,7 +259,7 @@ export function DriverHomeScreen() {
                 <Text style={styles.dateText}>{formatDateChip(trip.thoi_gian_xuat_ben)}</Text>
               </View>
               <View style={styles.tripMain}>
-                <Text style={styles.route} numberOfLines={2}>
+                <Text style={styles.route}>
                   {trip.ten_tuyen}
                 </Text>
                 <Text style={styles.plate}>{trip.bien_so_xe}</Text>
@@ -205,7 +275,7 @@ export function DriverHomeScreen() {
               <View style={styles.metaItem}>
                 <Ionicons name="people-outline" size={16} color={colors.muted} />
                 <Text style={styles.metaText}>
-                  {trip.so_ghe_da_dat}/{trip.tong_so_ghe} khách
+                  {trip.so_ghe_da_dat}/{trip.tong_so_ghe} ghế đã đặt
                 </Text>
               </View>
               <View style={styles.metaItem}>
@@ -235,7 +305,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   hero: {
-    backgroundColor: colors.brand,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: radius.lg,
     padding: spacing.lg,
     gap: spacing.lg,
@@ -250,31 +322,31 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   greeting: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 13,
+    color: colors.muted,
+    fontSize: 16,
   },
   name: {
-    color: colors.white,
+    color: colors.text,
     fontSize: 23,
     fontWeight: '800',
   },
   date: {
-    color: 'rgba(255,255,255,0.76)',
-    fontSize: 12,
+    color: colors.muted,
+    fontSize: 15,
     marginTop: spacing.xs,
   },
   heroIcon: {
     width: 54,
     height: 54,
     borderRadius: 18,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.brandSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stats: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.surfaceMuted,
     borderRadius: radius.md,
     paddingVertical: spacing.md,
   },
@@ -284,33 +356,35 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   statValue: {
-    color: colors.white,
-    fontSize: 20,
+    color: colors.text,
+    fontSize: 22,
     fontWeight: '800',
   },
   statLabel: {
-    color: 'rgba(255,255,255,0.78)',
-    fontSize: 10,
+    color: colors.muted,
+    fontSize: 14,
+    textAlign: 'center',
   },
   statDivider: {
     width: 1,
     height: 28,
-    backgroundColor: 'rgba(255,255,255,0.22)',
+    backgroundColor: colors.border,
   },
   scanButton: {
     flexDirection: 'row',
+    minHeight: 52,
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.brand,
     borderRadius: radius.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
   scanText: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
-    color: colors.brandDark,
+    color: colors.white,
   },
   filters: {
     flexDirection: 'row',
@@ -318,6 +392,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   filterChip: {
+    minHeight: 48,
+    justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.border,
@@ -330,7 +406,7 @@ const styles = StyleSheet.create({
     borderColor: colors.brand,
   },
   filterText: {
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: '600',
     color: colors.muted,
   },
@@ -347,34 +423,36 @@ const styles = StyleSheet.create({
   },
   tripTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-start',
     gap: spacing.md,
   },
   timeBox: {
-    width: 64,
+    minWidth: 64,
     gap: 1,
   },
   time: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
   },
   dateText: {
-    fontSize: 11,
+    fontSize: 14,
     color: colors.muted,
   },
   tripMain: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 125,
     gap: 3,
   },
   route: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
-    lineHeight: 20,
+    lineHeight: 25,
   },
   plate: {
-    fontSize: 12,
+    fontSize: 16,
     color: colors.muted,
   },
   statusPill: {
@@ -383,11 +461,12 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   statusText: {
-    fontSize: 10,
+    fontSize: 14,
     fontWeight: '800',
   },
   tripBottom: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.md,
     borderTopWidth: 1,
@@ -400,10 +479,12 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   metaText: {
-    fontSize: 12,
+    flexShrink: 1,
+    fontSize: 15,
     color: colors.muted,
   },
   pressed: {
     opacity: 0.8,
   },
 });
+

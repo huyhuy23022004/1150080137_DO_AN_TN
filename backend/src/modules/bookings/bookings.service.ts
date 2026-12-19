@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js';
 import { logger } from '../../config/logger';
 import { config } from '../../config/env';
+import { assertBookingOpen } from '../trips/booking-window';
 import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
 import { getMySqlErrorCode } from '../../common/errors/db-errors';
@@ -15,6 +16,8 @@ import {
 } from '../../common/constants';
 import { HTTP_STATUS } from '../../common/http-status';
 import { isSameProvince, isGlobalScopeRole } from '../../common/branch-scope';
+import type { DbExecutor } from '../../db/types';
+import { paymentWindow } from './payment-window';
 import { withTransaction } from '../../db/transaction';
 import { vietnamDayRange } from '../../utils/datetime';
 import { createTicketQrToken } from '../../utils/qr-token';
@@ -213,7 +216,9 @@ export class BookingService {
       }
     }
 
-    await this.dependencies.seatLocks.verifyForBooking(tripId, seats, ownerRef);
+    const verifiedRefs = await this.dependencies.seatLocks.verifyForBooking(
+      tripId, seats, ownerRef, input.hold_ids,
+    );
 
     const orderCode = await this.generateOrderCode();
     const paidImmediately = isStaff && paymentMethod === PHUONG_THUC_THANH_TOAN.TIEN_MAT;
@@ -328,7 +333,7 @@ export class BookingService {
       throw this.mapBookingError(error);
     }
 
-    await this.dependencies.seatLocks.consumeAfterBooking(tripId, seats, ownerRef);
+    await this.dependencies.seatLocks.consumeAfterBooking(tripId, seats, ownerRef, verifiedRefs);
 
     if (scopedKey) {
       try {
@@ -356,8 +361,10 @@ export class BookingService {
   public async list(query: BookingListQuery, actor: BookingActor): Promise<BookingListResult> {
     const { filters, pagination } = this.resolveListFilters(query, actor);
     let result = await this.dependencies.repository.list(filters);
-    const overdueIds = result.items
-      .filter((item) => this.isOverdue(item))
+    const pending = result.items.filter(item => item.trang_thai_don === DON_DAT_VE_STATUS.CHO_THANH_TOAN);
+    const now = pending.length ? await this.dependencies.repository.databaseTime() : 0;
+    const overdueIds = pending
+      .filter(item => paymentWindow(item.thoi_gian_tao, this.paymentTimeoutMinutes, now).expired)
       .map((item) => item.ma_don_ve);
 
     if (overdueIds.length > 0) {
@@ -384,7 +391,8 @@ export class BookingService {
 
     this.ensureOrderAccess(order, actor);
 
-    if (this.isOverdue(order) && (await this.expireOrderIfOverdue(order.ma_don_ve))) {
+    if (order.trang_thai_don === DON_DAT_VE_STATUS.CHO_THANH_TOAN &&
+        (await this.checkPaymentWindow(order.ma_don_ve)).status !== order.trang_thai_don) {
       order = (await this.dependencies.repository.findOrderById(id)) ?? order;
     }
 
@@ -407,7 +415,8 @@ export class BookingService {
 
     this.ensureOrderAccess(order, actor);
 
-    if (this.isOverdue(order) && (await this.expireOrderIfOverdue(order.ma_don_ve))) {
+    if (order.trang_thai_don === DON_DAT_VE_STATUS.CHO_THANH_TOAN &&
+        (await this.checkPaymentWindow(order.ma_don_ve)).status !== order.trang_thai_don) {
       order = (await this.dependencies.repository.findOrderById(order.ma_don_ve)) ?? order;
     }
 
@@ -653,26 +662,8 @@ export class BookingService {
 
     for (const candidate of candidates) {
       try {
-        const order = await withTransaction(async (connection) => {
-          const locked = await this.dependencies.repository.lockOrder(
-            candidate.ma_don_ve,
-            connection,
-          );
-
-          if (!locked || locked.trang_thai_don !== DON_DAT_VE_STATUS.CHO_THANH_TOAN) {
-            return null;
-          }
-
-          await this.dependencies.repository.cancelOrder(candidate.ma_don_ve, connection);
-          return locked;
-        });
-
-        if (!order) {
-          continue;
-        }
-
-        this.publishReleased(candidate, 'BOOKING_EXPIRED');
-        expired.push(candidate);
+        const { released } = await this.checkPaymentWindow(candidate.ma_don_ve);
+        if (released) expired.push(released);
       } catch (error) {
         logger.error({ err: error, orderId: candidate.ma_don_ve }, 'booking_expiry_failed');
       }
@@ -785,24 +776,7 @@ export class BookingService {
   }
 
   private ensureBookable(trip: BookingTripInfo): void {
-    if (trip.trang_thai !== 'SAP_CHAY') {
-      throw new AppError(
-        HTTP_STATUS.CONFLICT,
-        ERROR_CODES.TRIP_NOT_BOOKABLE,
-        'Chuyến xe không ở trạng thái có thể đặt vé',
-      );
-    }
-
-    const departure = new Date(trip.thoi_gian_xuat_ben).getTime();
-    const cutoff = this.now().getTime() + this.tripBookingCloseMinutes * 60_000;
-
-    if (Number.isNaN(departure) || departure <= cutoff) {
-      throw new AppError(
-        HTTP_STATUS.CONFLICT,
-        ERROR_CODES.TRIP_NOT_BOOKABLE,
-        'Đã quá thời gian cho phép đặt vé cho chuyến xe này',
-      );
-    }
+    assertBookingOpen(trip, this.now(), this.tripBookingCloseMinutes);
   }
 
   private ensureTripAccess(trip: BookingTripInfo, actor: BookingActor): void {
@@ -1181,46 +1155,57 @@ export class BookingService {
     return error;
   }
 
-  private isOverdue(order: { trang_thai_don: string; thoi_gian_tao: string }): boolean {
-    if (order.trang_thai_don !== DON_DAT_VE_STATUS.CHO_THANH_TOAN) {
-      return false;
-    }
+  public async checkPaymentWindow(orderId: string) {
+    const checked = await withTransaction(async connection => {
+      const order = await this.dependencies.repository.lockOrder(orderId, connection, true);
+      if (!order) throw notFoundError();
+      const now = order.lockedAtMs;
+      if (now === undefined) throw new Error('Missing order lock time');
+      const status = order.trang_thai_don;
+      const window = paymentWindow(order.thoi_gian_tao, this.paymentTimeoutMinutes, now);
+      if (status !== DON_DAT_VE_STATUS.CHO_THANH_TOAN || !window.expired) {
+        return { status, now, released: null, expired: false };
+      }
 
-    const createdAt = new Date(order.thoi_gian_tao).getTime();
-    if (Number.isNaN(createdAt)) {
-      return false;
-    }
-
-    return this.now().getTime() >= createdAt + this.paymentTimeoutMinutes * 60_000;
+      const active = order.chi_tiet_ve.filter(t => t.trang_thai_ve === CHI_TIET_VE_STATUS.HIEU_LUC);
+      const released = await this.cancelLockedPending({
+        ma_don_ve: orderId,
+        ma_chuyen: order.ma_chuyen ?? active[0]?.ma_chuyen ?? null,
+        danh_sach_ghe: active.map(t => t.ky_hieu_ghe),
+      }, connection);
+      return { status: DON_DAT_VE_STATUS.DA_HUY, now, released, expired: true };
+    });
+    if (checked.released) await this.publishExpired(checked.released);
+    return checked;
   }
 
   public async expireOrderIfOverdue(orderId: string): Promise<boolean> {
-    let released: ExpiredBookingOrder | null = null;
+    return (await this.checkPaymentWindow(orderId)).expired;
+  }
 
-    await withTransaction(async (connection) => {
-      const order = await this.dependencies.repository.lockOrder(orderId, connection);
-      if (!order || !this.isOverdue(order)) {
-        return;
-      }
+  // Caller already owns the order lock and has checked status and deadline.
+  public async cancelLockedPending(
+    order: Omit<ExpiredBookingOrder, 'ma_chuyen'> & { ma_chuyen: number | null },
+    connection: DbExecutor,
+  ): Promise<ExpiredBookingOrder | null> {
+    await this.dependencies.repository.cancelOrder(order.ma_don_ve, connection);
+    if (order.ma_chuyen === null || !order.danh_sach_ghe.length) return null;
+    return {
+      ma_don_ve: order.ma_don_ve, ma_chuyen: order.ma_chuyen, danh_sach_ghe: order.danh_sach_ghe,
+    };
+  }
 
-      await this.dependencies.repository.cancelOrder(orderId, connection);
-
-      const maChuyen = order.ma_chuyen ?? order.chi_tiet_ve[0]?.ma_chuyen ?? null;
-      if (maChuyen !== null && order.chi_tiet_ve.length > 0) {
-        released = {
-          ma_don_ve: order.ma_don_ve,
-          ma_chuyen: maChuyen,
-          danh_sach_ghe: order.chi_tiet_ve.map((ticket) => ticket.ky_hieu_ghe),
-        };
-      }
-    });
-
-    if (!released) {
-      return false;
+  public async publishExpired(order: ExpiredBookingOrder): Promise<void> {
+    try {
+      const [held, booked] = await Promise.all([
+        this.dependencies.seatLocks.getActiveSeatCodes(order.ma_chuyen),
+        this.dependencies.repository.findBookedSeatCodes(order.ma_chuyen, order.danh_sach_ghe),
+      ]);
+      const free = order.danh_sach_ghe.filter(code => !held.has(code) && !booked.has(code));
+      if (free.length) this.publishReleased({ ...order, danh_sach_ghe: free }, 'BOOKING_EXPIRED');
+    } catch {
+      logger.warn({ orderId: order.ma_don_ve }, 'booking_expiry_publish_failed');
     }
-
-    this.publishReleased(released, 'BOOKING_EXPIRED');
-    return true;
   }
 
   private expiryFor(status: string, createdAt: string): string | null {

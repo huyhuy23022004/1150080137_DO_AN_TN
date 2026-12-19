@@ -11,6 +11,7 @@ export interface SocketAck<T = unknown> {
 }
 
 export interface SeatHoldResult {
+  hold_id?: string;
   ma_chuyen: number;
   danh_sach_ghe: string[];
   owner_ref: string;
@@ -22,6 +23,7 @@ export interface SeatHoldResult {
 }
 
 export interface SeatHeldEvent {
+  hold_id?: string;
   ma_chuyen: number;
   danh_sach_ghe: string[];
   expires_at: string;
@@ -32,6 +34,7 @@ export interface SeatHeldEvent {
 }
 
 export interface SeatReleasedEvent {
+  hold_ids?: Record<string, string>;
   ma_chuyen: number;
   danh_sach_ghe: string[];
   reason?: string;
@@ -58,7 +61,7 @@ interface ClientToServerEvents {
   ) => void;
   'trip:leave': (payload: { ma_chuyen: number }, ack: (response: SocketAck) => void) => void;
   'seat:hold': (
-    payload: { ma_chuyen: number; danh_sach_ghe: string[]; owner_ref: string },
+    payload: { ma_chuyen: number; danh_sach_ghe: string[]; owner_ref: string; track_hold?: boolean },
     ack: (response: SocketAck<SeatHoldResult>) => void,
   ) => void;
   'seat:extend': (
@@ -66,7 +69,7 @@ interface ClientToServerEvents {
     ack: (response: SocketAck<SeatHoldResult>) => void,
   ) => void;
   'seat:release': (
-    payload: { ma_chuyen: number; danh_sach_ghe?: string[]; owner_ref: string },
+    payload: { ma_chuyen: number; danh_sach_ghe?: string[]; owner_ref: string; hold_ids?: Record<string, string> },
     ack: (response: SocketAck<{ danh_sach_ghe: string[] }>) => void,
   ) => void;
 }
@@ -184,7 +187,7 @@ export function holdSeats(
   return request((ack) =>
     socket.emit(
       'seat:hold',
-      { ma_chuyen: tripId, danh_sach_ghe: seatCodes, owner_ref: ownerRef },
+      { ma_chuyen: tripId, danh_sach_ghe: seatCodes, owner_ref: ownerRef, track_hold: true },
       ack,
     ),
   );
@@ -205,6 +208,7 @@ export function releaseSeats(
   tripId: number,
   ownerRef: string,
   seatCodes?: string[],
+  ids?: Record<string, string>,
 ): Promise<SocketAck<{ danh_sach_ghe: string[] }>> {
   return request((ack) =>
     socket.emit(
@@ -212,6 +216,9 @@ export function releaseSeats(
       {
         ma_chuyen: tripId,
         owner_ref: ownerRef,
+        ...(seatCodes?.length && ids ? {
+          hold_ids: Object.fromEntries(seatCodes.filter((s) => ids[s]).map((s) => [s, ids[s]!])),
+        } : {}),
         ...(seatCodes && seatCodes.length > 0 ? { danh_sach_ghe: seatCodes } : {}),
       },
       ack,

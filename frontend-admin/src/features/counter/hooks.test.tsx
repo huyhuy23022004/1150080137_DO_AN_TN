@@ -21,6 +21,7 @@ vi.mock('@/api/endpoints/trips', () => ({
 }));
 
 vi.mock('@/lib/socket', () => ({
+  getSocket: () => ({ connected: true }),
   connectSocket: vi.fn(),
   joinTrip: vi.fn(),
   leaveTrip: vi.fn(),
@@ -112,6 +113,7 @@ describe('useCounterSeatMap', () => {
 
   beforeEach(() => {
     handlers = new Map();
+    mockedGetSeatMap.mockReset();
     const socket = {
       connected: true,
       on: vi.fn((event: string, handler: SocketHandler) => {
@@ -129,8 +131,33 @@ describe('useCounterSeatMap', () => {
     mockedLeaveTrip.mockResolvedValue(undefined);
   });
 
+  it.each(['seat:held', 'seat:booked'])('TC08/10: nhả cũ không ghi đè %s', async (event) => {
+    const map = buildSeatMap('DANG_GIU');
+    map.ghe[0]!.ky_hieu_ghe = 'A05';
+    mockedJoinTrip.mockResolvedValue(map);
+    mockedGetSeatMap.mockResolvedValue(map);
+    const onSeatsReleased = vi.fn();
+    const { result } = renderHook(() => useCounterSeatMap(10, { onSeatsReleased }), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.data?.ghe[0]?.ky_hieu_ghe).toBe('A05'));
+    const payload = { ma_chuyen: 10, danh_sach_ghe: ['A05'] };
+    act(() => {
+      handlers.get(event)?.forEach((fn) => fn({ ...payload, hold_id: 'new_hold_001' }));
+      handlers.get('seat:released')?.forEach((fn) =>
+        fn({ ...payload, reason: 'RELEASED', hold_ids: { A05: 'old_hold_001' } }),
+      );
+    });
+    expect(result.current.data?.ghe[0]?.trang_thai).toBe(
+      event === 'seat:held' ? 'DANG_GIU' : 'DA_DAT',
+    );
+    expect(onSeatsReleased).not.toHaveBeenCalled();
+    expect(mockedGetSeatMap).toHaveBeenCalledTimes(1);
+  });
+
   it('tự đổi ghế Đang giữ về Trống khi nhận sự kiện nhả ghế', async () => {
-    mockedGetSeatMap.mockResolvedValue(buildSeatMap('DANG_GIU'));
+    mockedGetSeatMap.mockResolvedValueOnce(buildSeatMap('DANG_GIU'))
+      .mockResolvedValue(buildSeatMap('TRONG'));
     const onSeatsReleased = vi.fn();
     const { result } = renderHook(() => useCounterSeatMap(10, { onSeatsReleased }), {
       wrapper: createWrapper(),
@@ -150,8 +177,58 @@ describe('useCounterSeatMap', () => {
       );
     });
 
+    await waitFor(() => expect(result.current.data?.ghe[0]?.trang_thai).toBe('TRONG'));
+    expect(onSeatsReleased).toHaveBeenCalledWith(['A1']);
+  });
+
+  it('TC09/10: kết nối lại lấy đúng lượt hiện tại và bỏ qua nhả cũ', async () => {
+    const map = buildSeatMap('DANG_GIU');
+    map.ghe[0]!.hold_id = 'old_hold_001';
+    mockedJoinTrip.mockResolvedValue(map);
+    mockedGetSeatMap.mockResolvedValue(map);
+    const onHoldChanged = vi.fn();
+    const onSeatsReleased = vi.fn();
+    const { result } = renderHook(() => useCounterSeatMap(10, { onHoldChanged, onSeatsReleased }), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(onHoldChanged).toHaveBeenCalledWith('A1', 'old_hold_001'));
+    const replacement = buildSeatMap('DANG_GIU');
+    replacement.ghe[0]!.hold_id = 'new_hold_002';
+    mockedJoinTrip.mockResolvedValue(replacement);
+    await act(async () => {
+      handlers.get('disconnect')?.forEach((fn) => fn({}));
+      handlers.get('connect')?.forEach((fn) => fn({}));
+    });
+    expect(onHoldChanged).toHaveBeenCalledWith('A1', 'new_hold_002');
+    const release = (id: string) => act(() => {
+      handlers.get('seat:released')?.forEach((fn) => fn({
+        ma_chuyen: 10, danh_sach_ghe: ['A1'], reason: 'RELEASED', hold_ids: { A1: id },
+      }));
+    });
+    release('old_hold_001');
+    expect(result.current.data?.ghe[0]?.trang_thai).toBe('DANG_GIU');
+    expect(onSeatsReleased).not.toHaveBeenCalled();
+    release('new_hold_002');
     expect(result.current.data?.ghe[0]?.trang_thai).toBe('TRONG');
     expect(onSeatsReleased).toHaveBeenCalledWith(['A1']);
+    expect(mockedGetSeatMap).toHaveBeenCalledTimes(1);
+  });
+
+  it('tải lại khi đang chọn dùng mã lượt trên socket để phát hiện đổi chủ', async () => {
+    const map = buildSeatMap('DANG_GIU');
+    mockedGetSeatMap.mockResolvedValue(map);
+    const onHoldChanged = vi.fn();
+    const { result } = renderHook(
+      () => useCounterSeatMap(10, { selectedSeats: () => ['A1'], onHoldChanged }),
+      { wrapper: createWrapper() },
+    );
+    await waitFor(() => expect(result.current.data?.ghe[0]?.trang_thai).toBe('DANG_GIU'));
+    const replacement = buildSeatMap('DANG_GIU');
+    replacement.ghe[0]!.hold_id = 'new_hold_002';
+    mockedJoinTrip.mockResolvedValue(replacement);
+    await act(async () => { await result.current.refresh(); });
+    expect(onHoldChanged).toHaveBeenCalledWith('A1', 'new_hold_002');
+    expect(mockedGetSeatMap).toHaveBeenCalledTimes(1);
   });
 
   it('refresh ghi đè sạch trạng thái cũ từ server', async () => {
@@ -175,6 +252,7 @@ describe('useCounterSeatMap', () => {
 
   it('tự refresh khi chạm mốc expiresAt', async () => {
     const soon = new Date(Date.now() + 50).toISOString();
+    mockedJoinTrip.mockResolvedValue(buildSeatMap('DANG_GIU', soon));
     mockedGetSeatMap
       .mockResolvedValueOnce(buildSeatMap('DANG_GIU', soon))
       .mockResolvedValue(buildSeatMap('TRONG'));

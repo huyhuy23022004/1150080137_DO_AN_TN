@@ -54,7 +54,9 @@ export function connectSocket(): Socket {
 }
 
 export function disconnectSocket(): void {
-  socket?.disconnect();
+  const previous = socket;
+  socket = null;
+  previous?.disconnect();
 }
 
 function emitWithAck<T>(event: string, payload: unknown): Promise<T> {
@@ -98,6 +100,7 @@ export function holdSeats(
     ma_chuyen: tripId,
     danh_sach_ghe: seats,
     owner_ref: ownerRef,
+    track_hold: true,
   });
 }
 
@@ -108,12 +111,18 @@ export function extendSeats(tripId: number, ownerRef: string): Promise<HeldSeatR
   });
 }
 
-export function releaseSeats(tripId: number, seats: string[], ownerRef: string): Promise<void> {
-  return emitWithAck<unknown>('seat:release', {
+export function releaseSeats(
+  tripId: number,
+  seats: string[],
+  ownerRef: string,
+  ids?: Record<string, string>,
+): Promise<string[]> {
+  return emitWithAck<{ danh_sach_ghe: string[] }>('seat:release', {
     ma_chuyen: tripId,
     danh_sach_ghe: seats,
     owner_ref: ownerRef,
-  }).then(() => undefined);
+    hold_ids: Object.fromEntries(seats.filter((s) => ids?.[s]).map((s) => [s, ids?.[s]])),
+  }).then((result) => result.danh_sach_ghe);
 }
 
 export type { SeatBookedEvent, SeatHeldEvent, SeatReleasedEvent };

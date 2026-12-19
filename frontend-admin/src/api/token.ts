@@ -1,4 +1,15 @@
+import type { AuthPayload } from '@/types/auth';
+
 let accessToken: string | null = null;
+let refreshHandler: ((payload: AuthPayload) => void) | null = null;
+
+export function registerRefreshHandler(handler: (payload: AuthPayload) => void): void {
+  refreshHandler = handler;
+}
+
+export function notifyRefreshed(payload: AuthPayload): void {
+  refreshHandler?.(payload);
+}
 let unauthorizedHandler: (() => void) | null = null;
 
 export function getAccessToken(): string | null {

@@ -11,11 +11,17 @@ jest.mock('@react-navigation/native', () => {
   const React = jest.requireActual('react') as typeof import('react');
 
   return {
+    useIsFocused: () => true,
     useFocusEffect: (callback: () => void | (() => void)) => {
       React.useEffect(callback, [callback]);
     },
   };
 });
+
+jest.mock('../../src/store/hooks', () => ({
+  useAppSelector: () => ({ ma_nguoi_dung: '4' }),
+}));
+jest.mock('../../src/store/authSlice', () => ({ selectCurrentUser: jest.fn() }));
 
 jest.mock('../../src/hooks/useAppResume', () => ({
   useAppResume: jest.fn(),

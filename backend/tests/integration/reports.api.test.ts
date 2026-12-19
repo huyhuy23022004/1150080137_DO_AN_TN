@@ -131,6 +131,15 @@ describe('Reports Excel API', () => {
     expect(revenueSheet?.getCell('A4').value).toBe('2026-11');
     expect(revenueSheet?.getCell('A5').value).toBe('TỔNG CỘNG');
     expect(revenueSheet?.getCell('F5').value).toBe(1000000);
+
+    expect(revenueSheet?.getColumn(2).width).toBeGreaterThanOrEqual(16);
+    expect(revenueSheet?.getColumn(3).width).toBeGreaterThanOrEqual(16);
+    expect(revenueSheet?.getColumn(4).width).toBeGreaterThanOrEqual(20);
+    expect(revenueSheet?.getColumn(5).width).toBeGreaterThanOrEqual(20);
+    expect(revenueSheet?.getColumn(6).width).toBeGreaterThanOrEqual(20);
+
+    const financeSheet = workbook.getWorksheet('Thu nhập DN & TNCN');
+    expect(financeSheet?.getColumn(2).width).toBeGreaterThanOrEqual(20);
   });
 
   it('accepts year shorthand', async () => {

@@ -61,7 +61,7 @@ export interface BranchOptionRecord {
 
 export interface UserRepositoryPort {
   list(filters: UserListFilters): Promise<{ items: UserRecord[]; total: number }>;
-  findById(id: string, executor?: DbExecutor): Promise<UserWithPassword | null>;
+  findById(id: string, executor?: DbExecutor, lock?: boolean): Promise<UserWithPassword | null>;
   phoneExists(phone: string, excludeId?: string): Promise<boolean>;
   emailExists(email: string, excludeId?: string): Promise<boolean>;
   findRoleById(id: number): Promise<RoleRecord | null>;

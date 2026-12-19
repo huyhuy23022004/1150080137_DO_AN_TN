@@ -49,7 +49,7 @@ export function createVehicleController(service: VehicleService): VehicleControl
 
     update: asyncHandler(async (req, res) => {
       const body = req.body as {
-        ma_loai_xe: number;
+        ma_loai_xe?: number;
         bien_so_xe: string;
         hang_san_xuat?: string | null;
         trang_thai?: string;

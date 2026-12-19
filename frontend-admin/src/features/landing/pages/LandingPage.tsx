@@ -235,8 +235,6 @@ export function LandingPage() {
 
       <main id="top">
         <section className="landing-hero" id="tra-cuu">
-          <div className="landing-hero-glow landing-hero-glow-a" />
-          <div className="landing-hero-glow landing-hero-glow-b" />
           <div className="landing-hero-inner">
             <div className="landing-hero-copy">
               <Tag className="landing-eyebrow" bordered={false}>
@@ -248,8 +246,7 @@ export function LandingPage() {
                 <span>chủ động hành trình.</span>
               </h1>
               <p>
-                Mikey Bus kết nối TP.HCM với Đà Lạt, Vũng Tàu, Cần Thơ và Nha Trang. Tra cứu chuyến
-                thật, chọn ghế realtime và nhận vé QR ngay trên ứng dụng.
+                Tìm chuyến liên tỉnh, xem ghế còn trống và nhận vé điện tử trên ứng dụng Mikey Bus.
               </p>
               <div className="landing-hero-stats">
                 <div>
@@ -262,7 +259,7 @@ export function LandingPage() {
                 </div>
                 <div>
                   <strong>{vehicle.seats}</strong>
-                  <span>Chỗ ngồi {vehicle.name}</span>
+                  <span>Chỗ trên xe {vehicle.name}</span>
                 </div>
               </div>
             </div>

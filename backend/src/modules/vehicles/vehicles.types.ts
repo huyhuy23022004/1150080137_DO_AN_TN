@@ -70,7 +70,12 @@ export interface VehicleRepositoryPort {
     limit: number,
     executor?: DbExecutor,
   ): Promise<UpcomingVehicleTrips>;
-  plateExists(plate: string, excludeId?: number): Promise<boolean>;
+  lockVehicleType(id: number, executor: DbExecutor): Promise<number | null>;
+  findLayoutObligations(id: number, executor: DbExecutor): Promise<{
+    tripId: number;
+    committed: boolean;
+  }[]>;
+  plateExists(plate: string, excludeId?: number, executor?: DbExecutor): Promise<boolean>;
   vehicleTypeExists(id: number, executor?: DbExecutor): Promise<boolean>;
   create(input: CreateVehicleInput, executor?: DbExecutor): Promise<number>;
   update(id: number, input: UpdateVehicleInput, executor?: DbExecutor): Promise<void>;

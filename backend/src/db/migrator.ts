@@ -1,8 +1,8 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import mysql, { type RowDataPacket } from 'mysql2/promise';
+import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise';
 import { config } from '../config/env';
-import { pool } from '../config/database';
+import { mysqlSslOptions, pool } from '../config/database';
 import { getMySqlErrorCode } from '../common/errors/db-errors';
 import { logger } from '../config/logger';
 
@@ -22,23 +22,30 @@ function validateDatabaseName(databaseName: string): void {
 async function ensureDatabaseExists(): Promise<void> {
   validateDatabaseName(config.db.name);
 
+  let probe: Connection;
   try {
-    const probe = await mysql.createConnection({
+    probe = await mysql.createConnection({
       host: config.db.host,
       port: config.db.port,
       user: config.db.user,
       password: config.db.password,
       database: config.db.name,
       connectTimeout: 10_000,
+      ssl: mysqlSslOptions,
     });
-    await probe.end();
-    return;
   } catch (error) {
     if (getMySqlErrorCode(error) !== 'ER_BAD_DB_ERROR') {
       throw error;
     }
+
+    await createMissingDatabase();
+    return;
   }
 
+  await probe.end();
+}
+
+async function createMissingDatabase(): Promise<void> {
   const bootstrap = await mysql.createConnection({
     host: config.db.host,
     port: config.db.port,
@@ -46,6 +53,7 @@ async function ensureDatabaseExists(): Promise<void> {
     password: config.db.password,
     multipleStatements: true,
     connectTimeout: 10_000,
+    ssl: mysqlSslOptions,
   });
 
   try {
@@ -92,6 +100,7 @@ export async function runMigrations(): Promise<string[]> {
     charset: 'utf8mb4_unicode_ci',
     multipleStatements: true,
     connectTimeout: 10_000,
+    ssl: mysqlSslOptions,
   });
 
   const applied: string[] = [];

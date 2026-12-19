@@ -1,7 +1,8 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 import type { ApiEnvelope, ApiErrorEnvelope } from '@/types/api';
 import type { AuthPayload } from '@/types/auth';
-import { getAccessToken, notifyUnauthorized, setAccessToken } from './token';
+import { getAccessToken, notifyRefreshed, notifyUnauthorized, setAccessToken } from './token';
+import { sessionSignal } from './session';
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1';
 
@@ -15,6 +16,7 @@ const AUTH_ENDPOINTS_WITHOUT_REFRESH = [
 
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
+  _session?: AbortSignal;
 }
 
 export class ApiError extends Error {
@@ -54,7 +56,11 @@ const refreshClient = axios.create({
   timeout: 30_000,
 });
 
-let refreshPromise: Promise<AuthPayload> | null = null;
+let refreshing: { session: AbortSignal; promise: Promise<AuthPayload> } | null = null;
+
+function sessionEnded() {
+  return new ApiError('Phiên làm việc đã thay đổi', undefined, 'SESSION_CHANGED');
+}
 
 function isAuthEndpoint(url: string | undefined): boolean {
   return AUTH_ENDPOINTS_WITHOUT_REFRESH.some((endpoint) => url?.includes(endpoint));
@@ -119,68 +125,66 @@ export function getApiErrorMessage(error: unknown): string {
 }
 
 export function refreshSession(): Promise<AuthPayload> {
-  if (refreshPromise) {
-    return refreshPromise;
-  }
+  const session = sessionSignal();
+  if (refreshing?.session === session) return refreshing.promise;
 
   const promise = refreshClient
-    .post<ApiEnvelope<AuthPayload>>('/auth/refresh')
+    .post<ApiEnvelope<AuthPayload>>('/auth/refresh', undefined, { signal: session })
     .then((response) => {
+      if (session.aborted) throw sessionEnded();
       const payload = unwrap(response.data);
       setAccessToken(payload.access_token);
+      notifyRefreshed(payload);
       return payload;
     })
     .catch((error: unknown) => {
+      if (session.aborted) throw sessionEnded();
       setAccessToken(null);
       notifyUnauthorized();
       throw normalizeApiError(error);
+    })
+    .finally(() => {
+      if (refreshing?.session === session) refreshing = null;
     });
 
-  refreshPromise = promise;
-
-  promise.then(
-    () => {
-      if (refreshPromise === promise) {
-        refreshPromise = null;
-      }
-    },
-    () => {
-      if (refreshPromise === promise) {
-        refreshPromise = null;
-      }
-    },
-  );
-
+  refreshing = { session, promise };
   return promise;
 }
 
-http.interceptors.request.use((config) => {
+// Chụp phiên ngay lúc gọi, trước khi logout hoặc login có thể thay token.
+http.interceptors.request.use((config: RetryableRequestConfig) => {
+  if (config._session?.aborted) throw sessionEnded();
+  config._session = sessionSignal();
   const token = getAccessToken();
+  if (token) config.headers.set('Authorization', `Bearer ${token}`);
 
-  if (token) {
-    config.headers.set('Authorization', `Bearer ${token}`);
-  }
-
+  // Logout phải được gửi với phiên cũ ngay cả khi giao diện đã chuyển về khách.
+  if (config.method === 'get' && !config.signal) config.signal = config._session;
   return config;
-});
+}, (error: unknown) => { throw error; }, { synchronous: true });
 
 http.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if ((response.config as RetryableRequestConfig)._session?.aborted) throw sessionEnded();
+    return response;
+  },
   async (error: unknown) => {
     if (axios.isAxiosError(error)) {
       const original = error.config as RetryableRequestConfig | undefined;
 
+      if (original?._session?.aborted) throw sessionEnded();
       if (
         error.response?.status === 401 &&
-        original &&
+        original?._session &&
+        !original.url?.startsWith('/auth/logout') &&
         !original._retry &&
         !isAuthEndpoint(original.url)
       ) {
         original._retry = true;
 
         try {
-          const session = await refreshSession();
-          original.headers.set('Authorization', `Bearer ${session.access_token}`);
+          await refreshSession();
+          if (original._session.aborted) throw sessionEnded();
           return http(original);
         } catch (refreshError) {
           return Promise.reject(normalizeApiError(refreshError));

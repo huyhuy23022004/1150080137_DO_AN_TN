@@ -170,7 +170,7 @@ export class TicketService {
   }
 
   public async checkIn(
-    input: { ma_qr?: unknown; ma_ve?: unknown },
+    input: { ma_qr?: unknown; ma_ve?: unknown; ma_chuyen?: number },
     actor: TicketActor,
   ): Promise<CheckinResult> {
     if (actor.ten_vai_tro !== ROLES.TAI_XE) {
@@ -212,6 +212,14 @@ export class TicketService {
           HTTP_STATUS.CONFLICT,
           ERROR_CODES.TICKET_WRONG_TRIP,
           'Vé không thuộc chuyến xe mà bạn đang phụ trách',
+        );
+      }
+
+      if (input.ma_chuyen !== undefined && input.ma_chuyen !== ticket.ma_chuyen) {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.TICKET_WRONG_TRIP,
+          'Vé không thuộc chuyến đang mở. Vui lòng kiểm tra lại chuyến.',
         );
       }
 

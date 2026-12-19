@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+﻿import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 import { colors, radius, spacing } from '../theme/colors';
 
@@ -11,8 +11,8 @@ const toneStyle: Record<
   error: { background: colors.dangerSoft, foreground: colors.danger, icon: 'alert-circle-outline' },
   warning: { background: colors.warningSoft, foreground: colors.warning, icon: 'warning-outline' },
   info: {
-    background: colors.brandSoft,
-    foreground: colors.brandDark,
+    background: colors.infoSoft,
+    foreground: colors.text,
     icon: 'information-circle-outline',
   },
   success: {
@@ -43,7 +43,8 @@ const styles = StyleSheet.create({
   },
   text: {
     flex: 1,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 16,
+    lineHeight: 22,
   },
 });
+

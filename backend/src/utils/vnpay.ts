@@ -44,6 +44,15 @@ export function formatVnpayDate(value: Date): string {
   ].join('');
 }
 
+// v2.1.0 uses GMT+7 wall time. Round-trip to reject calendar normalization.
+export function parseVnpayPayDate(value: string): number | null {
+  if (!/^\d{14}$/.test(value)) return null;
+  const local = value.slice(0, 4) + '-' + value.slice(4, 6) + '-' + value.slice(6, 8) +
+    'T' + value.slice(8, 10) + ':' + value.slice(10, 12) + ':' + value.slice(12) + '+07:00';
+  const ms = Date.parse(local);
+  return Number.isFinite(ms) && formatVnpayDate(new Date(ms)) === value ? ms : null;
+}
+
 export function toVnpayOrderInfo(value: string): string {
   const normalized = value
     .normalize('NFD')

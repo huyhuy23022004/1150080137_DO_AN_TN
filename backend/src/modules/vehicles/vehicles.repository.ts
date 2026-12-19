@@ -184,7 +184,28 @@ export class VehicleRepository implements VehicleRepositoryPort {
     };
   }
 
-  public async plateExists(plate: string, excludeId?: number): Promise<boolean> {
+  public async lockVehicleType(id: number, executor: DbExecutor): Promise<number | null> {
+    const [rows] = await executor.execute<RowDataPacket[]>(
+      'SELECT ma_loai_xe FROM xe WHERE ma_xe = ? FOR UPDATE', [id],
+    );
+    return rows[0] ? Number(rows[0].ma_loai_xe) : null;
+  }
+
+  public async findLayoutObligations(id: number, executor: DbExecutor) {
+    const [rows] = await executor.execute<RowDataPacket[]>(
+      `SELECT c.ma_chuyen,
+          EXISTS (SELECT 1 FROM chi_tiet_ve v
+            WHERE v.ma_chuyen = c.ma_chuyen AND v.trang_thai_ve = 'HIEU_LUC')
+          OR EXISTS (SELECT 1 FROM giu_cho_tam_thoi g
+            WHERE g.ma_chuyen = c.ma_chuyen AND g.thoi_gian_het_han > UTC_TIMESTAMP()) AS committed
+        FROM chuyen_xe c
+        WHERE c.ma_xe = ? AND c.trang_thai IN ('SAP_CHAY', 'DANG_CHAY')`,
+      [id],
+    );
+    return rows.map(row => ({ tripId: Number(row.ma_chuyen), committed: Boolean(Number(row.committed)) }));
+  }
+
+  public async plateExists(plate: string, excludeId?: number, executor: DbExecutor = pool): Promise<boolean> {
     const params: Array<string | number | boolean | null> = [plate];
     let sql = 'SELECT 1 FROM `xe` WHERE `bien_so_xe` = ?';
 
@@ -193,7 +214,7 @@ export class VehicleRepository implements VehicleRepositoryPort {
       params.push(excludeId);
     }
 
-    const [rows] = await pool.execute<RowDataPacket[]>(`${sql} LIMIT 1`, params);
+    const [rows] = await executor.execute<RowDataPacket[]>(`${sql} LIMIT 1`, params);
     return rows.length > 0;
   }
 

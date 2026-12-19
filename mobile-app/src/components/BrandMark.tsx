@@ -48,16 +48,16 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   badge: {
-    width: 58,
-    height: 58,
+    minWidth: 58,
+    minHeight: 58,
     borderRadius: radius.lg,
     backgroundColor: colors.brand,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badgeCompact: {
-    width: 42,
-    height: 42,
+    minWidth: 42,
+    minHeight: 42,
     borderRadius: radius.md,
   },
   badgeLight: {
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     color: colors.white,
-    fontSize: 30,
+    fontSize: 28,
     fontWeight: '900',
     letterSpacing: -1,
   },
@@ -85,10 +85,10 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   titleCompact: {
-    fontSize: 19,
+    fontSize: 22,
   },
   subtitle: {
-    fontSize: 13,
+    fontSize: 15,
     color: colors.muted,
   },
   lightText: {
@@ -98,3 +98,4 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.82)',
   },
 });
+

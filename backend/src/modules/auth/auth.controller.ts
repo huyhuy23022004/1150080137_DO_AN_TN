@@ -157,7 +157,7 @@ export function createAuthController(
 
     me: asyncHandler(async (req, res) => {
       const user = requireUser(req);
-      const profile = await service.getProfile(user.ma_nguoi_dung);
+      const profile = res.locals.authProfile ?? await service.getProfile(user.ma_nguoi_dung);
       sendSuccess(res, { nguoi_dung: profile });
     }),
 

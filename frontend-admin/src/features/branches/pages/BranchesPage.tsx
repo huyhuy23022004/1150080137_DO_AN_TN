@@ -134,7 +134,7 @@ export function BranchesPage() {
       render: (value: string, record) => (
         <div>
           <div style={{ fontWeight: 500 }}>{value}</div>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 15 }}>
             {record.dia_chi}
           </Typography.Text>
         </div>
@@ -359,3 +359,4 @@ export function BranchesPage() {
     </Space>
   );
 }
+

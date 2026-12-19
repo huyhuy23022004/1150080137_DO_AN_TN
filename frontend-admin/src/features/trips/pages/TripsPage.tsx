@@ -2,6 +2,7 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
+  FilePdfOutlined,
   PlayCircleOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -103,6 +104,7 @@ export function TripsPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Trip | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [pdfExporting, setPdfExporting] = useState(false);
   const [cancelTrip, setCancelTrip] = useState<Trip | null>(null);
   const [cancelReason, setCancelReason] = useState('');
 
@@ -309,30 +311,47 @@ export function TripsPage() {
     }
   }
 
+  function buildExportFilters() {
+    return {
+      periodType: timeMode,
+      ...(timeMode === 'day' ? { date: filterDate.format('YYYY-MM-DD') } : {}),
+      ...(timeMode === 'month' || timeMode === 'year'
+        ? { month: filterDate.month() + 1, year: filterDate.year() }
+        : {}),
+      ...(timeMode === 'range' && dateRange
+        ? {
+            from: dateRange[0].format('YYYY-MM-DD'),
+            to: dateRange[1].format('YYYY-MM-DD'),
+          }
+        : {}),
+      ...(routeFilter ? { routeId: routeFilter } : {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
+    };
+  }
+
   async function handleExportExcel(): Promise<void> {
     setExporting(true);
     try {
-      const file = await tripsApi.exportExcel({
-        periodType: timeMode,
-        ...(timeMode === 'day' ? { date: filterDate.format('YYYY-MM-DD') } : {}),
-        ...(timeMode === 'month' || timeMode === 'year'
-          ? { month: filterDate.month() + 1, year: filterDate.year() }
-          : {}),
-        ...(timeMode === 'range' && dateRange
-          ? {
-              from: dateRange[0].format('YYYY-MM-DD'),
-              to: dateRange[1].format('YYYY-MM-DD'),
-            }
-          : {}),
-        ...(routeFilter ? { routeId: routeFilter } : {}),
-        ...(statusFilter ? { status: statusFilter } : {}),
-      });
+      const file = await tripsApi.exportExcel(buildExportFilters());
       downloadBlob(file.blob, file.filename);
       message.success('Đã xuất Excel lịch sử chuyến xe');
     } catch (error) {
       message.error(error instanceof Error ? error.message : 'Xuất Excel thất bại');
     } finally {
       setExporting(false);
+    }
+  }
+
+  async function handleExportPdf(): Promise<void> {
+    setPdfExporting(true);
+    try {
+      const file = await tripsApi.exportPdf(buildExportFilters());
+      downloadBlob(file.blob, file.filename);
+      message.success('Đã xuất PDF danh sách chuyến xe');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Xuất PDF thất bại');
+    } finally {
+      setPdfExporting(false);
     }
   }
 
@@ -399,7 +418,7 @@ export function TripsPage() {
     {
       title: 'Tuyến / Chuyến',
       key: 'tuyen',
-      width: 230,
+      width: 187,
       render: (_value, record) => (
         <div>
           <Typography.Text strong>{record.ten_tuyen}</Typography.Text>
@@ -413,7 +432,7 @@ export function TripsPage() {
       title: 'Khởi hành',
       dataIndex: 'thoi_gian_xuat_ben',
       key: 'thoi_gian_xuat_ben',
-      width: 150,
+      width: 145,
       render: (value: string, record) => (
         <div>
           <div>{formatDateTime(value)}</div>
@@ -424,7 +443,7 @@ export function TripsPage() {
     {
       title: 'Xe',
       key: 'xe',
-      width: 150,
+      width: 108,
       render: (_value, record) => (
         <div>
           <Typography.Text strong>{record.bien_so_xe}</Typography.Text>
@@ -435,7 +454,7 @@ export function TripsPage() {
     {
       title: 'Tài xế',
       key: 'tai_xe',
-      width: 140,
+      width: 120,
       render: (_value, record) => (
         <div>
           <div>{record.ten_tai_xe}</div>
@@ -446,7 +465,7 @@ export function TripsPage() {
     {
       title: 'Ghế',
       key: 'ghe',
-      width: 120,
+      width: 113,
       render: (_value, record) => (
         <div>
           <div>
@@ -462,7 +481,8 @@ export function TripsPage() {
       title: 'Giá vé',
       dataIndex: 'gia_ve_co_ban',
       key: 'gia_ve_co_ban',
-      width: 150,
+      width: 154,
+      align: 'right',
       render: (value: string) => (
         <div>
           <div>Thường: {formatCurrency(value)}</div>
@@ -475,7 +495,7 @@ export function TripsPage() {
     {
       title: 'Trạng thái',
       key: 'trang_thai',
-      width: 150,
+      width: 128,
       render: (_value, record) => (
         <div>
           <TripStatusTag status={record.trang_thai} />
@@ -492,7 +512,8 @@ export function TripsPage() {
     {
       title: '',
       key: 'actions',
-      width: 64,
+      fixed: 'right',
+      width: 56,
       render: (_value, record) => {
         const items = actionsFor(record);
 
@@ -563,7 +584,7 @@ export function TripsPage() {
               />
               <Select
                 value={timeMode}
-                style={{ width: 150 }}
+                style={{ width: 182 }}
                 options={[
                   { value: 'all', label: 'Tất cả thời gian' },
                   { value: 'day', label: 'Theo ngày' },
@@ -638,6 +659,13 @@ export function TripsPage() {
                 Xuất Excel
               </Button>
               <Button
+                icon={<FilePdfOutlined />}
+                loading={pdfExporting}
+                onClick={() => void handleExportPdf()}
+              >
+                Xuất PDF
+              </Button>
+              <Button
                 icon={<ReloadOutlined />}
                 loading={tripsQuery.isFetching}
                 onClick={() => void tripsQuery.refetch()}
@@ -662,7 +690,7 @@ export function TripsPage() {
             columns={columns}
             dataSource={tripsQuery.data?.items ?? []}
             loading={tripsQuery.isFetching}
-            scroll={{ x: 1154 }}
+            scroll={{ x: 1011 }}
             locale={{ emptyText: <Empty description="Chưa có chuyến xe" /> }}
             pagination={{
               current: pagination.page,

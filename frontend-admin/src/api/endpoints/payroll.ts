@@ -118,4 +118,19 @@ export const payrollApi = {
       ),
     };
   },
+
+  async exportPdf(filters: PayrollFilters): Promise<DownloadedFile> {
+    const response = await http.get<Blob>('/payroll/export-pdf', {
+      params: filters,
+      responseType: 'blob',
+    });
+
+    return {
+      blob: response.data,
+      filename: filenameFromDisposition(
+        response.headers['content-disposition'],
+        `Bang_luong_nhan_su_T${filters.thang}_${filters.nam}.pdf`,
+      ),
+    };
+  },
 };

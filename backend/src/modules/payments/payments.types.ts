@@ -29,12 +29,16 @@ export interface PaymentTransactionRecord {
   ma_giao_dich_vnpay: string | null;
   so_tien: string;
   trang_thai: string;
+  singleAttempt: boolean;
+  allTicketsActive: boolean;
 }
 
 export interface PaymentRepositoryPort {
   findOrderById(id: string, executor?: DbExecutor): Promise<PaymentOrderRecord | null>;
   findOrderByIdentifier(code: string, executor?: DbExecutor): Promise<PaymentOrderRecord | null>;
-  lockOrderByIdentifier(code: string, executor: DbExecutor): Promise<PaymentOrderRecord | null>;
+  lockOrderByIdentifier(code: string, executor: DbExecutor):
+    Promise<(PaymentOrderRecord & { lockedAtMs: number }) | null>;
+  transactionUsedElsewhere(number: string, paymentId: string, executor: DbExecutor): Promise<boolean>;
   findVnpayPayment(
     orderId: string,
     executor?: DbExecutor,

@@ -8,17 +8,18 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { getAccessToken, refreshAccessToken } from '../../api/client';
 import { bookingsApi } from '../../api/endpoints/bookings';
 import { tripsApi } from '../../api/endpoints/trips';
-import { getErrorMessage } from '../../api/errors';
+import { getErrorMessage, normalizeApiError } from '../../api/errors';
 import { Button } from '../../components/Button';
 import { InlineNotice } from '../../components/InlineNotice';
 import { Screen } from '../../components/Screen';
 import { ErrorView, LoadingView } from '../../components/StatusView';
-import { useAppResume } from '../../hooks/useAppResume';
+import { useBookingRefresh, useBookingWindow } from '../trips/useBookingWindow';
 import type { AppStackParamList } from '../../navigation/types';
 import {
   connectTripSocket,
@@ -34,10 +35,10 @@ import {
   type SeatReleasedEvent,
   type TripSocket,
 } from '../../services/socket';
-import { colors, radius, spacing } from '../../theme/colors';
+import { colors, radius, spacing, typography } from '../../theme/colors';
 import type { BookingQuote } from '../../types/booking';
 import type { SeatAvailability, SeatMap, TripDetail, TripSeat } from '../../types/trip';
-import { formatCountdown, formatCurrency } from '../../utils/format';
+import { formatCountdown, formatCurrency, formatDateTime } from '../../utils/format';
 import { createOwnerRef } from '../../utils/owner-ref';
 import { groupSeatsByFloor } from '../../utils/seat-layout';
 import {
@@ -49,6 +50,13 @@ import {
 type Props = NativeStackScreenProps<AppStackParamList, 'SeatSelection'>;
 
 const MAX_SEATS = 5;
+
+function seatCaption(seat: TripSeat, selected: boolean) {
+  if (selected) return seat.loai_cho === 'VIP' ? '✓ VIP' : '✓ Chọn';
+  if (seat.trang_thai === 'DANG_GIU') return 'Đang giữ';
+  if (seat.trang_thai === 'DA_DAT') return 'Đã đặt';
+  return seatTypeLabel(seat.loai_cho);
+}
 
 function seatTone(seat: TripSeat, selected: boolean, pending: boolean) {
   if (selected) {
@@ -92,6 +100,9 @@ function seatTone(seat: TripSeat, selected: boolean, pending: boolean) {
 
 export function SeatSelectionScreen({ route, navigation }: Props) {
   const { tripId } = route.params;
+  const { fontScale } = useWindowDimensions();
+  const seatSize = { width: Math.ceil(52 * Math.max(1, fontScale)) };
+  const rowLabelSize = { width: Math.ceil(24 * Math.max(1, fontScale)) };
   const [trip, setTrip] = useState<TripDetail | null>(null);
   const [seatMap, setSeatMap] = useState<SeatMap | null>(null);
   const [quote, setQuote] = useState<BookingQuote | null>(null);
@@ -111,10 +122,23 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
   const ownerRefRef = useRef(createOwnerRef());
   const socketRef = useRef<TripSocket | null>(null);
   const selectedRef = useRef<string[]>([]);
+  const holdIds = useRef<Record<string, string>>({});
+  const observed = useRef(new Map<string, string>());
+  const revision = useRef(0);
   const mountedRef = useRef(true);
 
   const floors = useMemo(() => groupSeatsByFloor(seatMap?.ghe ?? []), [seatMap]);
   const currentFloor = floors.find((floor) => floor.tang === activeFloor) ?? floors[0];
+  const layout = useMemo(() => {
+    if (!currentFloor) return [];
+    const columns = Math.max(...currentFloor.rows.flatMap((row) => row.seats.map((seat) => seat.cot)));
+    return currentFloor.rows.map((row) => ({
+      hang: row.hang,
+      cells: Array.from({ length: columns }, (_, index) =>
+        row.seats.find((seat) => seat.cot === index + 1),
+      ),
+    }));
+  }, [currentFloor]);
   const selectedSeats = useMemo(
     () => (seatMap?.ghe ?? []).filter((seat) => selectedCodes.includes(seat.ky_hieu_ghe)),
     [seatMap, selectedCodes],
@@ -159,15 +183,21 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
 
   const changeSelection = useCallback((mutator: (current: string[]) => string[]) => {
     const next = mutator(selectedRef.current);
+    for (const code of selectedRef.current) {
+      if (!next.includes(code)) delete holdIds.current[code];
+    }
     selectedRef.current = next;
     setSelectedCodes(next);
 
     if (next.length === 0) {
       setQuote(null);
+      setHoldExpiresAt(null);
+      setCanExtend(false);
     }
   }, []);
 
   const applySeatStatus = useCallback((codes: string[], status: SeatAvailability) => {
+    ++revision.current;
     const target = new Set(codes);
 
     setSeatMap((current) => {
@@ -178,10 +208,6 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
       const ghe = current.ghe.map((seat) => {
         if (!target.has(seat.ky_hieu_ghe) || seat.trang_thai === 'DA_DAT') {
           return seat;
-        }
-
-        if (selectedRef.current.includes(seat.ky_hieu_ghe)) {
-          return seat.trang_thai === 'TRONG' ? { ...seat, trang_thai: 'DANG_GIU' as const } : seat;
         }
 
         return { ...seat, trang_thai: status };
@@ -195,24 +221,44 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
     });
   }, []);
 
-  const refreshSeatMap = useCallback(async () => {
-    try {
-      const latest = await tripsApi.getSeatMap(tripId);
-      if (!mountedRef.current) {
-        return;
+  const applySnapshot = useCallback((map: SeatMap) => {
+    const next = new Map<string, string>();
+    for (const seat of map.ghe) {
+      if (seat.trang_thai === 'DA_DAT') next.set(seat.ky_hieu_ghe, '#booked');
+      if (seat.trang_thai === 'DANG_GIU') {
+        const id = (seat as TripSeat & { hold_id?: string }).hold_id;
+        next.set(seat.ky_hieu_ghe, id ?? '');
       }
-
-      const selected = new Set(selectedRef.current);
-      const ghe = latest.ghe.map((seat) =>
-        selected.has(seat.ky_hieu_ghe) ? { ...seat, trang_thai: 'DANG_GIU' as const } : seat,
-      );
-      setSeatMap({ ...latest, ghe });
-    } catch {
-      return;
     }
-  }, [tripId]);
+    observed.current = next;
+    const valid = selectedRef.current.filter((code) => {
+      const id = next.get(code);
+      return id !== undefined && id !== '#booked' && (!id || id === holdIds.current[code]);
+    });
+    if (valid.length !== selectedRef.current.length) changeSelection(() => valid);
+    setSeatMap(map);
+  }, [changeSelection]);
 
-  useAppResume(() => {
+  const refreshSeatMap = useCallback(async () => {
+    const version = ++revision.current;
+    try {
+      const socket = socketRef.current;
+      // A socket snapshot also identifies a replacement hold on the same seat.
+      const snapshot = socket?.connected && selectedRef.current.length
+        ? (await joinTrip(socket, tripId)).data?.so_do_ghe
+        : undefined;
+      const latest = snapshot ?? await tripsApi.getSeatMap(tripId);
+      if (mountedRef.current && version === revision.current) applySnapshot(latest);
+    } catch (error) {
+      const failure = normalizeApiError(error);
+      if (mountedRef.current && version === revision.current && failure.code === 'TRIP_NOT_FOUND') {
+        setLoadError(failure.message);
+      }
+    }
+  }, [applySnapshot, tripId]);
+
+  const sale = useBookingWindow(seatMap?.booking_window ?? trip?.booking_window);
+  useBookingRefresh(navigation, () => {
     void refreshSeatMap();
   });
 
@@ -231,6 +277,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
       setLoadError(null);
 
       try {
+        const version = ++revision.current;
         const [detail, seats] = await Promise.all([
           tripsApi.getDetail(tripId),
           tripsApi.getSeatMap(tripId),
@@ -238,7 +285,8 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
 
         if (active) {
           setTrip(detail);
-          setSeatMap(seats);
+          if (version === revision.current) applySnapshot(seats);
+          else setSeatMap((current) => current ?? seats);
         }
       } catch (error) {
         if (active) {
@@ -256,7 +304,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
     return () => {
       active = false;
     };
-  }, [reloadKey, tripId]);
+  }, [applySnapshot, reloadKey, tripId]);
 
   useEffect(() => {
     if (selectedCodes.length === 0) {
@@ -294,14 +342,31 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
     }
 
     const ownerRef = ownerRefRef.current;
+    const sessionIds = holdIds.current;
+    const invalidateSnapshot = () => { ++revision.current; };
     const socket = createTripSocket(token);
     socketRef.current = socket;
+    let recheck: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefresh = () => {
+      if (recheck !== undefined) return;
+      recheck = setTimeout(() => {
+        recheck = undefined;
+        void refreshSeatMap();
+      }, 100);
+    };
 
     const handleHeld = (event: SeatHeldEvent) => {
       if (event.ma_chuyen !== tripId) {
         return;
       }
 
+      for (const code of event.danh_sach_ghe) {
+        if (observed.current.get(code) === '#booked') continue;
+        if (event.hold_id || !event.extend_count) observed.current.set(code, event.hold_id ?? '');
+        if (event.hold_id && holdIds.current[code] && holdIds.current[code] !== event.hold_id) {
+          changeSelection((current) => current.filter((seat) => seat !== code));
+        }
+      }
       applySeatStatus(event.danh_sach_ghe, 'DANG_GIU');
 
       if (event.danh_sach_ghe.some((code) => selectedRef.current.includes(code))) {
@@ -312,9 +377,23 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
     };
 
     const handleReleased = (event: SeatReleasedEvent) => {
-      if (event.ma_chuyen === tripId) {
-        applySeatStatus(event.danh_sach_ghe, 'TRONG');
+      if (event.ma_chuyen !== tripId) return;
+      const released = event.danh_sach_ghe.filter((code) => {
+        const current = observed.current.get(code);
+        const id = event.hold_ids?.[code];
+        if (event.reason === 'RELEASED' || event.reason === 'EXPIRED') {
+          if (current === '#booked') return false;
+          if (id && current) return current === id;
+        }
+        scheduleRefresh();
+        return false;
+      });
+      if (!released.length) return;
+      for (const code of released) observed.current.delete(code);
+      if (selectedRef.current.some((code) => released.includes(code))) {
+        changeSelection((current) => current.filter((code) => !released.includes(code)));
       }
+      applySeatStatus(released, 'TRONG');
     };
 
     const handleBooked = (event: SeatBookedEvent) => {
@@ -322,33 +401,33 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
         return;
       }
 
+      for (const code of event.danh_sach_ghe) observed.current.set(code, '#booked');
       changeSelection((current) => current.filter((code) => !event.danh_sach_ghe.includes(code)));
       applySeatStatus(event.danh_sach_ghe, 'DA_DAT');
-      void refreshSeatMap();
     };
 
     const handleConnect = async () => {
       setIsConnected(true);
       setSocketError(null);
 
+      const version = ++revision.current;
       const ack = await joinTrip(socket, tripId);
+      if (socketRef.current !== socket || !socket.connected) return;
       if (!ack.success) {
         setSocketError(ack.message ?? 'Không thể tham gia phòng chuyến xe.');
         return;
       }
 
       if (ack.data?.so_do_ghe && mountedRef.current) {
-        const selected = new Set(selectedRef.current);
-        const ghe = ack.data.so_do_ghe.ghe.map((seat) =>
-          selected.has(seat.ky_hieu_ghe) ? { ...seat, trang_thai: 'DANG_GIU' as const } : seat,
-        );
-        setSeatMap({ ...ack.data.so_do_ghe, ghe });
+        if (version === revision.current) applySnapshot(ack.data.so_do_ghe);
+        else scheduleRefresh();
       }
     };
 
     let refreshing = false;
 
     const handleDisconnect = () => {
+      ++revision.current;
       setIsConnected(false);
     };
 
@@ -395,6 +474,8 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
     }
 
     return () => {
+      invalidateSnapshot();
+      clearTimeout(recheck);
       untrackTripSocket(socket);
       socket.off('seat:held', handleHeld);
       socket.off('seat:released', handleReleased);
@@ -405,7 +486,10 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
 
       if (socket.connected) {
         const codes = selectedRef.current;
-        void releaseSeats(socket, tripId, ownerRef, codes.length > 0 ? codes : undefined)
+        const release = codes.length > 0
+          ? releaseSeats(socket, tripId, ownerRef, codes, { ...sessionIds })
+          : Promise.resolve();
+        void release
           .then(() => leaveTrip(socket, tripId))
           .finally(() => socket.disconnect());
       } else {
@@ -414,7 +498,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
 
       socketRef.current = null;
     };
-  }, [applySeatStatus, changeSelection, refreshSeatMap, tripId]);
+  }, [applySeatStatus, applySnapshot, changeSelection, refreshSeatMap, tripId]);
 
   useEffect(() => {
     if (!isConnected) {
@@ -443,7 +527,8 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
         const codes = selectedRef.current;
 
         if (socket?.connected && codes.length > 0) {
-          void releaseSeats(socket, tripId, ownerRefRef.current, codes).catch(() => undefined);
+          void releaseSeats(socket, tripId, ownerRefRef.current, codes, { ...holdIds.current })
+            .catch(() => undefined);
         }
 
         setHoldExpiresAt(null);
@@ -470,6 +555,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
     }
 
     const isSelected = selectedRef.current.includes(seat.ky_hieu_ghe);
+    if (!isSelected && sale.isClosed()) return;
 
     if (!isSelected && (seat.trang_thai === 'DA_DAT' || seat.trang_thai === 'DANG_GIU')) {
       return;
@@ -490,11 +576,19 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
 
     try {
       if (isSelected) {
-        const ack = await releaseSeats(socket, tripId, ownerRefRef.current, [seat.ky_hieu_ghe]);
+        const code = seat.ky_hieu_ghe;
+        const expected = holdIds.current[code];
+        const ack = await releaseSeats(socket, tripId, ownerRefRef.current, [code], { ...holdIds.current });
+        if (!selectedRef.current.includes(code) || holdIds.current[code] !== expected) return;
 
         if (ack.success) {
-          changeSelection((current) => current.filter((code) => code !== seat.ky_hieu_ghe));
-          applySeatStatus([seat.ky_hieu_ghe], 'TRONG');
+          if (!ack.data?.danh_sach_ghe.includes(code)) {
+            await refreshSeatMap();
+            return;
+          }
+          changeSelection((current) => current.filter((seatCode) => seatCode !== code));
+          observed.current.delete(code);
+          applySeatStatus([code], 'TRONG');
 
           if (selectedRef.current.length === 0) {
             setHoldExpiresAt(null);
@@ -512,6 +606,16 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
       const ack = await holdSeats(socket, tripId, [seat.ky_hieu_ghe], ownerRefRef.current);
 
       if (ack.success) {
+        const code = seat.ky_hieu_ghe;
+        const current = observed.current.get(code);
+        if (current === '#booked' || (current && ack.data?.hold_id && current !== ack.data.hold_id)) {
+          await refreshSeatMap();
+          return;
+        }
+        if (ack.data?.hold_id) {
+          holdIds.current[code] = ack.data.hold_id;
+          observed.current.set(code, ack.data.hold_id);
+        }
         changeSelection((current) => [...current, seat.ky_hieu_ghe]);
         applySeatStatus([seat.ky_hieu_ghe], 'DANG_GIU');
         if (ack.data?.expires_at) {
@@ -532,7 +636,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
 
   const handleExtend = async () => {
     const socket = socketRef.current;
-    if (!socket?.connected || selectedRef.current.length === 0) {
+    if (sale.isClosed() || !socket?.connected || selectedRef.current.length === 0) {
       return;
     }
 
@@ -575,20 +679,17 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
 
   return (
     <Screen padded={false} edges={['left', 'right', 'bottom']} style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <View style={styles.summaryCard}>
+          <Text style={styles.routeName}>{trip.ten_tuyen}</Text>
           <View style={styles.summaryRow}>
-            <View style={styles.summaryText}>
-              <Text style={styles.routeName}>{trip.ten_tuyen}</Text>
-              <Text style={styles.busInfo}>
-                {trip.ten_loai_xe} · {trip.bien_so_xe}
-              </Text>
-            </View>
-            <View style={styles.priceBox}>
-              <Text style={styles.priceLabel}>Giá ghế</Text>
-              <Text style={styles.price}>Thường: {formatCurrency(ticketPrices.thuong)}</Text>
-              <Text style={styles.vipPrice}>VIP: {formatCurrency(ticketPrices.vip)}</Text>
-            </View>
+            <Text style={styles.departure}>{formatDateTime(trip.thoi_gian_xuat_ben)}</Text>
+            <Text style={styles.availability}>{seatMap.so_ghe_trong} ghế trống</Text>
+          </View>
+          <Text style={styles.busInfo}>{trip.ten_loai_xe} · {trip.bien_so_xe}</Text>
+          <View style={styles.summaryRow}>
+            <Text style={styles.price}>Thường: {formatCurrency(ticketPrices.thuong)}</Text>
+            <Text style={styles.vipPrice}>VIP: {formatCurrency(ticketPrices.vip)}</Text>
           </View>
 
           <View style={styles.connectionRow}>
@@ -597,7 +698,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
             />
             <Text style={styles.connectionText}>
               {isConnected
-                ? 'Đang cập nhật trạng thái ghế theo thời gian thực'
+                ? 'Đang cập nhật trực tiếp'
                 : 'Đang kết nối lại...'}
             </Text>
           </View>
@@ -633,16 +734,18 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
           </View>
 
           {currentFloor ? (
-            <View style={styles.rows}>
-              {currentFloor.rows.map((row) => (
+            <ScrollView horizontal contentContainerStyle={styles.rows}>
+              {layout.map((row) => (
                 <View key={row.hang} style={styles.seatRow}>
-                  <Text style={styles.rowNumber}>{row.hang}</Text>
+                  <Text style={[styles.rowNumber, rowLabelSize]}>{row.hang}</Text>
                   <View style={styles.seatRowContent}>
-                    {row.seats.map((seat) => {
+                    {row.cells.map((seat, col) => {
+                      if (!seat) return <View key={`gap-${col}`} style={seatSize} />;
                       const selected = selectedCodes.includes(seat.ky_hieu_ghe);
                       const pending = pendingCode === seat.ky_hieu_ghe;
                       const tone = seatTone(seat, selected, pending);
                       const disabled =
+                        (Boolean(sale.reason) && !selected) ||
                         seat.trang_thai === 'DA_DAT' ||
                         (seat.trang_thai === 'DANG_GIU' && !selected);
 
@@ -659,12 +762,13 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
                                   ? 'đang được giữ'
                                   : 'đã đặt'
                           }`}
-                          accessibilityState={{ disabled, selected, busy: pending }}
+                          accessibilityState={{ disabled: disabled || pending, selected, busy: pending }}
+                          accessibilityHint={seatTypeLabel(seat.loai_cho)}
                           disabled={disabled || pending}
                           onPress={() => {
                             void handleSeatPress(seat);
                           }}
-                          style={[styles.seat, tone.container]}
+                          style={[styles.seat, seatSize, tone.container]}
                         >
                           {pending ? (
                             <ActivityIndicator size="small" color={colors.muted} />
@@ -672,7 +776,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
                             <>
                               <Text style={[styles.seatLabel, tone.label]}>{seat.ky_hieu_ghe}</Text>
                               <Text style={[styles.seatCaption, tone.caption]}>
-                                {seat.loai_cho === 'VIP' ? 'VIP' : 'Thường'}
+                                {seatCaption(seat, selected)}
                               </Text>
                             </>
                           )}
@@ -682,7 +786,7 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
                   </View>
                 </View>
               ))}
-            </View>
+            </ScrollView>
           ) : (
             <Text style={styles.noSeats}>Chưa có sơ đồ ghế cho tầng này.</Text>
           )}
@@ -707,31 +811,29 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
           </View>
         </View>
 
+        {selectedSeats.length > 0 ? (
+          <View style={styles.breakdown}>
+            {selectedSeats.map((seat) => (
+              <View key={seat.ma_ghe} style={styles.summaryRow}>
+                <Text style={styles.busInfo}>{seat.ky_hieu_ghe} · {seatTypeLabel(seat.loai_cho)}</Text>
+                <Text style={styles.price}>{formatCurrency(priceForSeat(seat))}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
         <InlineNotice
-          tone="info"
-          message={`Bạn có thể chọn tối đa ${MAX_SEATS} ghế. Ghế được giữ tạm trong 5 phút, gia hạn tối đa 1 lần và tự động giải phóng nếu chưa đặt vé.`}
+          tone={sale.reason ? 'warning' : 'info'}
+          message={sale.reason ?? `Chọn tối đa ${MAX_SEATS} ghế. Nếu chưa đặt vé, ghế sẽ tự nhả khi hết thời gian giữ.`}
         />
       </ScrollView>
 
-      <View style={styles.footer}>
-        <View style={styles.footerSummary}>
-          <Text style={styles.footerCount}>
-            {selectedCodes.length > 0
-              ? `${selectedCodes.length} ghế · ${selectedCodes.join(', ')}`
-              : 'Chưa chọn ghế'}
-          </Text>
-          {selectedSeats.length > 0 ? (
-            <Text style={styles.footerSeatPrices}>
-              {selectedSeats
-                .map(
-                  (seat) =>
-                    `${seat.ky_hieu_ghe} ${seatTypeLabel(seat.loai_cho)} ${formatCurrency(
-                      priceForSeat(seat),
-                    )}`,
-                )
-                .join(' · ')}
-            </Text>
-          ) : null}
+      <ScrollView style={styles.footerScroll} contentContainerStyle={styles.footer}>
+        <Text style={styles.footerCount}>
+          {selectedCodes.length > 0
+            ? `${selectedCodes.length} ghế · ${selectedCodes.join(', ')}`
+            : 'Chưa chọn ghế'}
+        </Text>
+        <View style={styles.summaryRow}>
           {selectedCodes.length > 0 ? (
             <Text style={styles.footerTotal}>{formatCurrency(totalPrice)}</Text>
           ) : (
@@ -745,31 +847,35 @@ export function SeatSelectionScreen({ route, navigation }: Props) {
         </View>
 
         {selectedCodes.length > 0 ? (
-          <>
+          <View style={styles.footerActions}>
             <Button
               title="Tiếp tục đặt vé"
-              onPress={() =>
+              style={styles.action}
+              disabled={Boolean(sale.reason)}
+              onPress={() => {
+                if (sale.isClosed()) return;
                 navigation.navigate('BookingCheckout', {
                   tripId,
                   seatCodes: selectedCodes,
                   ownerRef: ownerRefRef.current,
-                })
-              }
+                  holdIds: { ...holdIds.current },
+                });
+              }}
             />
             <Button
               title={canExtend ? 'Gia hạn giữ ghế' : 'Đã dùng lượt gia hạn (1/1)'}
               testID="extend-hold-button"
               variant="secondary"
               loading={extending}
-              disabled={!canExtend}
+              disabled={!canExtend || Boolean(sale.reason)}
               onPress={() => {
                 void handleExtend();
               }}
-              style={styles.extendButton}
+              style={styles.action}
             />
-          </>
+          </View>
         ) : null}
-      </View>
+      </ScrollView>
     </Screen>
   );
 }
@@ -778,10 +884,13 @@ const styles = StyleSheet.create({
   screen: {
     backgroundColor: colors.background,
   },
+  scroll: {
+    flex: 1,
+  },
   content: {
     padding: spacing.lg,
     paddingBottom: spacing.xl,
-    gap: spacing.lg,
+    gap: spacing.md,
   },
   summaryCard: {
     backgroundColor: colors.surface,
@@ -789,42 +898,37 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,
-    gap: spacing.md,
+    gap: spacing.sm,
   },
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
   },
-  summaryText: {
-    flex: 1,
-    gap: 3,
+  departure: {
+    ...typography.body,
+    fontSize: 18,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
-  routeName: {
-    fontSize: 17,
-    fontWeight: '800',
+  availability: {
+    ...typography.body,
+    fontWeight: '700',
     color: colors.text,
   },
-  busInfo: {
-    fontSize: 13,
-    color: colors.muted,
-  },
-  priceBox: {
-    alignItems: 'flex-end',
-  },
-  priceLabel: {
-    fontSize: 11,
-    color: colors.muted,
-  },
+  routeName: typography.title,
+  busInfo: typography.caption,
   price: {
     fontSize: 16,
     fontWeight: '800',
     color: colors.brand,
   },
   vipPrice: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700',
-    color: colors.accent,
+    color: colors.brandDark,
   },
   connectionRow: {
     flexDirection: 'row',
@@ -843,8 +947,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.warning,
   },
   connectionText: {
-    fontSize: 11,
-    color: colors.muted,
+    ...typography.caption,
+    flexShrink: 1,
   },
   floorTabs: {
     flexDirection: 'row',
@@ -852,7 +956,7 @@ const styles = StyleSheet.create({
   },
   floorTab: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 48,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
@@ -866,7 +970,7 @@ const styles = StyleSheet.create({
     borderColor: colors.brand,
   },
   floorTabText: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.muted,
     textAlign: 'center',
@@ -879,7 +983,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: spacing.lg,
+    padding: spacing.md,
     gap: spacing.md,
   },
   driverArea: {
@@ -892,11 +996,14 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.md,
   },
   driverLabel: {
-    fontSize: 12,
+    fontSize: 15,
     color: colors.muted,
   },
   rows: {
-    gap: spacing.md,
+    flexDirection: 'column',
+    flexGrow: 1,
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   seatRow: {
     flexDirection: 'row',
@@ -904,49 +1011,49 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   rowNumber: {
-    width: 18,
-    fontSize: 11,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.muted,
     textAlign: 'center',
   },
   seatRowContent: {
-    flex: 1,
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   seat: {
-    width: 52,
-    height: 52,
-    borderRadius: radius.md,
+    minHeight: 52,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
     borderWidth: 1,
+    borderBottomWidth: 3,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 1,
   },
   seatAvailable: {
-    backgroundColor: colors.surface,
-    borderColor: colors.brand,
+    backgroundColor: colors.successSoft,
+    borderColor: colors.success,
   },
   seatSelected: {
     backgroundColor: colors.brand,
-    borderColor: colors.brand,
+    borderColor: colors.brandDark,
   },
   seatHeld: {
     backgroundColor: colors.warningSoft,
-    borderColor: colors.accent,
+    borderColor: colors.warning,
   },
   seatBooked: {
     backgroundColor: colors.surfaceMuted,
-    borderColor: colors.surfaceMuted,
+    borderColor: colors.border,
   },
   seatPending: {
     backgroundColor: colors.brandSoft,
     borderColor: colors.brand,
   },
   seatLabel: {
-    fontSize: 14,
+    fontSize: 16,
+    textAlign: 'center',
     fontWeight: '800',
     color: colors.text,
   },
@@ -960,11 +1067,13 @@ const styles = StyleSheet.create({
     color: colors.muted,
   },
   seatCaption: {
-    fontSize: 9,
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'center',
     color: colors.muted,
   },
   seatCaptionSelected: {
-    color: 'rgba(255,255,255,0.82)',
+    color: colors.white,
   },
   seatCaptionHeld: {
     color: colors.warning,
@@ -974,7 +1083,7 @@ const styles = StyleSheet.create({
   },
   noSeats: {
     textAlign: 'center',
-    fontSize: 13,
+    fontSize: 16,
     color: colors.muted,
     paddingVertical: spacing.lg,
   },
@@ -998,44 +1107,49 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   legendText: {
-    fontSize: 11,
+    fontSize: 14,
     color: colors.muted,
   },
-  footer: {
+  footerScroll: {
+    flexGrow: 0,
+    maxHeight: '50%',
     backgroundColor: colors.surface,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.md,
   },
-  footerSummary: {
-    gap: 2,
+  footer: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    gap: spacing.sm,
+  },
+  footerActions: {
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
   },
   footerCount: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.text,
   },
-  footerSeatPrices: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: colors.muted,
+  breakdown: {
+    paddingHorizontal: spacing.sm,
+    gap: spacing.sm,
   },
-  footerTotal: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.brand,
-  },
+  footerTotal: typography.amount,
   footerHint: {
-    fontSize: 12,
+    fontSize: 15,
     color: colors.muted,
   },
   countdown: {
-    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+    fontSize: 16,
     color: colors.warning,
     fontWeight: '600',
   },
-  extendButton: {
-    minHeight: 46,
+  action: {
+    flexBasis: 140,
+    flexGrow: 1,
   },
 });
+

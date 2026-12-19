@@ -171,11 +171,11 @@ export class StatisticsRepository implements StatisticsRepositoryPort {
     endUtc: string,
     branchId: number | null,
   ): Promise<PayrollMonthSummary[]> {
+    const payrollMonthKey = '(`b`.`nam` * 100 + `b`.`thang`)';
     const where = [
-      `STR_TO_DATE(CONCAT(b.\`nam\`, '-', LPAD(b.\`thang\`, 2, '0'), '-01'), '%Y-%m-%d') >=
-        DATE_FORMAT(DATE_ADD(?, INTERVAL 7 HOUR), '%Y-%m-01')`,
-      `STR_TO_DATE(CONCAT(b.\`nam\`, '-', LPAD(b.\`thang\`, 2, '0'), '-01'), '%Y-%m-%d') <=
-        DATE_FORMAT(DATE_ADD(?, INTERVAL 7 HOUR), '%Y-%m-01')`,
+      `${payrollMonthKey} BETWEEN
+        CAST(DATE_FORMAT(DATE_ADD(?, INTERVAL 7 HOUR), '%Y%m') AS UNSIGNED)
+        AND CAST(DATE_FORMAT(DATE_SUB(DATE_ADD(?, INTERVAL 7 HOUR), INTERVAL 1 SECOND), '%Y%m') AS UNSIGNED)`,
     ];
     const params: Array<string | number> = [startUtc, endUtc];
     if (branchId !== null) {

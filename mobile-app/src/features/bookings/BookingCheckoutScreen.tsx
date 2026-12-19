@@ -5,12 +5,12 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { bookingsApi } from '../../api/endpoints/bookings';
 import { paymentsApi } from '../../api/endpoints/payments';
 import { tripsApi } from '../../api/endpoints/trips';
-import { getErrorMessage } from '../../api/errors';
+import { getErrorMessage, normalizeApiError } from '../../api/errors';
 import { Button } from '../../components/Button';
 import { InlineNotice } from '../../components/InlineNotice';
 import { Screen } from '../../components/Screen';
 import { ErrorView, LoadingView } from '../../components/StatusView';
-import { useAppResume } from '../../hooks/useAppResume';
+import { useBookingRefresh, useBookingWindow } from '../trips/useBookingWindow';
 import type { AppStackParamList } from '../../navigation/types';
 import { useAppSelector } from '../../store/hooks';
 import { selectCurrentUser } from '../../store/authSlice';
@@ -44,7 +44,7 @@ function StopOption({
       <View style={styles.stopText}>
         <Text style={styles.stopName}>{stop.ten_diem_dung}</Text>
         {stop.dia_chi ? (
-          <Text style={styles.stopAddress} numberOfLines={2}>
+          <Text style={styles.stopAddress}>
             {stop.dia_chi}
           </Text>
         ) : null}
@@ -116,7 +116,11 @@ export function BookingCheckoutScreen({ route, navigation }: Props) {
         setDropoffId((current) => current ?? lastDropoff?.ma_diem_dung ?? null);
       } catch (loadError) {
         if (active) {
-          setError(getErrorMessage(loadError));
+          const failure = normalizeApiError(loadError);
+          if (failure.code === 'TRIP_NOT_FOUND' || failure.code === 'TRIP_NOT_BOOKABLE') {
+            setTrip(null);
+          }
+          setError(failure.message);
         }
       } finally {
         if (active) {
@@ -132,7 +136,8 @@ export function BookingCheckoutScreen({ route, navigation }: Props) {
     };
   }, [reloadKey, seatCodes, tripId]);
 
-  useAppResume(() => {
+  const sale = useBookingWindow(trip?.booking_window);
+  useBookingRefresh(navigation, () => {
     setReloadKey((value) => value + 1);
   });
 
@@ -148,7 +153,7 @@ export function BookingCheckoutScreen({ route, navigation }: Props) {
   };
 
   const handleSubmit = async () => {
-    if (!user || pickupId === null || dropoffId === null || submitting) {
+    if (!user || pickupId === null || dropoffId === null || submitting || sale.isClosed()) {
       return;
     }
 
@@ -161,6 +166,7 @@ export function BookingCheckoutScreen({ route, navigation }: Props) {
           ma_chuyen: tripId,
           danh_sach_ghe: seatCodes,
           owner_ref: ownerRef,
+          hold_ids: route.params.holdIds,
           ma_diem_don: pickupId,
           ma_diem_tra: dropoffId,
           phuong_thuc_thanh_toan: 'VNPAY',
@@ -206,7 +212,7 @@ export function BookingCheckoutScreen({ route, navigation }: Props) {
   }
 
   return (
-    <Screen scroll contentContainerStyle={styles.content}>
+    <Screen scroll edges={['left', 'right', 'bottom']} contentContainerStyle={styles.content}>
       <View style={styles.tripCard}>
         <View style={styles.tripHeader}>
           <View style={styles.tripIcon}>
@@ -316,7 +322,9 @@ export function BookingCheckoutScreen({ route, navigation }: Props) {
         </View>
       </View>
 
-      {error ? <InlineNotice tone="error" message={error} /> : null}
+      {sale.reason || error ? (
+        <InlineNotice tone="error" message={sale.reason ?? error ?? ''} />
+      ) : null}
 
       <View style={styles.summary}>
         <View style={styles.summaryRow}>
@@ -344,7 +352,7 @@ export function BookingCheckoutScreen({ route, navigation }: Props) {
       <Button
         title="Thanh toán với VNPAY"
         loading={submitting}
-        disabled={pickupId === null || dropoffId === null}
+        disabled={pickupId === null || dropoffId === null || Boolean(sale.reason)}
         onPress={() => {
           void handleSubmit();
         }}
@@ -388,16 +396,19 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   routeName: {
-    fontSize: 17,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
   },
   tripMeta: {
-    fontSize: 13,
-    color: colors.muted,
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.text,
+    fontVariant: ['tabular-nums'],
   },
   seatRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     borderTopWidth: 1,
@@ -406,17 +417,17 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   label: {
-    fontSize: 12,
+    fontSize: 15,
     color: colors.muted,
   },
   seatCodes: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
     marginTop: 2,
   },
   total: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.brand,
   },
@@ -429,11 +440,12 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
   },
   stopOption: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
@@ -469,22 +481,22 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   stopName: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
   stopAddress: {
-    fontSize: 12,
+    fontSize: 15,
     color: colors.muted,
-    lineHeight: 17,
+    lineHeight: 21,
   },
   stopOrder: {
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '700',
     color: colors.muted,
   },
   emptyText: {
-    fontSize: 13,
+    fontSize: 15,
     color: colors.muted,
   },
   infoRow: {
@@ -494,11 +506,12 @@ const styles = StyleSheet.create({
   },
   infoText: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 16,
     color: colors.text,
   },
   paymentMethod: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.md,
   },
@@ -510,34 +523,36 @@ const styles = StyleSheet.create({
   },
   vnpayText: {
     color: colors.white,
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '800',
   },
   paymentText: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 140,
     gap: 2,
   },
   paymentName: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
   paymentHint: {
-    fontSize: 12,
+    fontSize: 15,
     color: colors.muted,
   },
   priceRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: spacing.sm,
   },
   priceSeatInfo: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.sm,
   },
@@ -550,10 +565,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.brandSoft,
   },
   seatTypeVip: {
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.warningSoft,
   },
   seatTypeText: {
-    fontSize: 11,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.brand,
   },
@@ -561,12 +576,12 @@ const styles = StyleSheet.create({
     color: colors.warning,
   },
   priceSeatCode: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.text,
   },
   priceSeatValue: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.brand,
   },
@@ -580,6 +595,8 @@ const styles = StyleSheet.create({
   },
   summaryRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
     justifyContent: 'space-between',
   },
   summaryLabel: {
@@ -587,7 +604,7 @@ const styles = StyleSheet.create({
     color: colors.muted,
   },
   summaryValue: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '600',
     color: colors.text,
   },
@@ -599,19 +616,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   summaryTotalLabel: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.text,
   },
   summaryTotal: {
+    fontVariant: ['tabular-nums'],
     fontSize: 22,
     fontWeight: '800',
     color: colors.brand,
   },
   terms: {
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
     textAlign: 'center',
   },
 });
+

@@ -59,6 +59,7 @@ export function createBookingController(
         ma_chuyen: number;
         danh_sach_ghe: string[];
         owner_ref: string;
+        hold_ids?: Record<string, string>;
         ma_diem_don: number;
         ma_diem_tra: number;
         ho_ten_khach?: string;
@@ -73,6 +74,7 @@ export function createBookingController(
           ma_chuyen: body.ma_chuyen,
           danh_sach_ghe: body.danh_sach_ghe,
           owner_ref: body.owner_ref,
+          hold_ids: body.hold_ids,
           ma_diem_don: body.ma_diem_don,
           ma_diem_tra: body.ma_diem_tra,
           ho_ten_khach: body.ho_ten_khach,

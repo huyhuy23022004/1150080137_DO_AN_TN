@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ticketsApi } from '../../api/endpoints/tickets';
 import { tripsApi } from '../../api/endpoints/trips';
@@ -19,6 +19,7 @@ import type { Passenger, TripPassengers } from '../../types/ticket';
 import type { TripDetail } from '../../types/trip';
 import { formatDate, formatDateTime, formatTime } from '../../utils/format';
 import { TRIP_STATUS_LABELS } from '../../utils/status';
+import { selectTripAgain, useCheckinScope, useScreenRequest, validTripId } from './useCheckinScope';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'DriverTripDetail'>;
 
@@ -131,7 +132,18 @@ function PassengerRow({
 }
 
 export function DriverTripDetailScreen({ route, navigation }: Props) {
-  const { tripId } = route.params;
+  const driver = useCheckinScope();
+  const tripId = route.params?.tripId;
+  if (!driver) return null;
+  if (!validTripId(tripId)) return <ErrorView message={selectTripAgain} />;
+
+  return <TripView key={driver + ':' + tripId} tripId={tripId} navigation={navigation} />;
+}
+
+function TripView({ tripId, navigation }: { tripId: number; navigation: Props['navigation'] }) {
+  const getSignal = useScreenRequest();
+  const checking = useRef(false);
+  const loadVersion = useRef(0);
   const [trip, setTrip] = useState<TripDetail | null>(null);
   const [passengers, setPassengers] = useState<TripPassengers | null>(null);
   const [loading, setLoading] = useState(true);
@@ -153,6 +165,9 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
 
   const load = useCallback(
     async (refresh = false, silent = false) => {
+      const signal = getSignal();
+      if (!signal || signal.aborted) return;
+      const version = ++loadVersion.current;
       if (!silent) {
         if (refresh) {
           setRefreshing(true);
@@ -168,19 +183,23 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
           tripsApi.getDetail(tripId),
           ticketsApi.listPassengers(tripId),
         ]);
+        if (signal.aborted || version !== loadVersion.current) return;
+        if (detail.ma_chuyen !== tripId || passengerList.ma_chuyen !== tripId) {
+          throw new Error(selectTripAgain);
+        }
         setTrip(detail);
         setPassengers(passengerList);
         setNowMs(Date.now());
       } catch (loadError) {
-        setError(getErrorMessage(loadError));
+        if (!signal.aborted && version === loadVersion.current) setError(getErrorMessage(loadError));
       } finally {
-        if (!silent) {
+        if (!signal.aborted && version === loadVersion.current) {
           setLoading(false);
           setRefreshing(false);
         }
       }
     },
-    [tripId],
+    [getSignal, tripId],
   );
 
   useFocusEffect(
@@ -207,14 +226,17 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
   const checkinNotice = trip ? getCheckinNotice(trip, nowMs) : null;
 
   const handleCheckIn = async (passenger: Passenger): Promise<void> => {
-    if (checkingInId) {
-      return;
-    }
-
+    const signal = getSignal();
+    if (!signal || signal.aborted || checking.current || passengers?.ma_chuyen !== tripId) return;
+    checking.current = true;
     setCheckingInId(passenger.ma_ve);
 
     try {
-      const result = await ticketsApi.checkIn({ ma_ve: passenger.ma_ve });
+      const result = await ticketsApi.checkIn({ ma_ve: passenger.ma_ve, ma_chuyen: tripId }, signal);
+      if (signal.aborted) return;
+      if (result.ve.ma_chuyen !== tripId || result.ve.ma_ve !== passenger.ma_ve) {
+        throw new Error('Vé không khớp danh sách đang mở. Vui lòng tải lại chuyến.');
+      }
       const checkedAt = result.ve.thoi_gian_soat_ve ?? new Date().toISOString();
 
       setPassengers((current) => {
@@ -248,14 +270,16 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
           : `Đã xác nhận ${passenger.ho_ten_khach} lên xe.`,
       );
     } catch (checkInError) {
-      Alert.alert('Không thể soát vé', getErrorMessage(checkInError));
+      if (!signal.aborted) Alert.alert('Không thể soát vé', getErrorMessage(checkInError));
     } finally {
-      setCheckingInId(null);
+      checking.current = false;
+      if (!signal.aborted) setCheckingInId(null);
     }
   };
 
   const confirmCheckIn = (passenger: Passenger): void => {
-    if (!checkinAvailable || checkingInId) {
+    const signal = getSignal();
+    if (!signal || signal.aborted || !checkinAvailable || checkingInId) {
       return;
     }
 
@@ -292,6 +316,7 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
   return (
     <Screen
       scroll
+      edges={['left', 'right', 'bottom']}
       contentContainerStyle={styles.content}
       refreshing={refreshing}
       onRefresh={() => void load(true)}
@@ -308,7 +333,7 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
 
         <Text style={styles.route}>{trip.ten_tuyen}</Text>
         <View style={styles.timeRow}>
-          <Ionicons name="time-outline" size={17} color={colors.white} />
+          <Ionicons name="time-outline" size={18} color={colors.brand} />
           <Text style={styles.timeText}>
             {formatTime(trip.thoi_gian_xuat_ben)} · {formatDate(trip.thoi_gian_xuat_ben)}
           </Text>
@@ -341,7 +366,15 @@ export function DriverTripDetailScreen({ route, navigation }: Props) {
         title="Quét mã vé"
         testID="driver-scan-button"
         disabled={!checkinAvailable}
-        onPress={() => navigation.navigate('DriverScan', { tripId })}
+        onPress={() => navigation.navigate('DriverScan', {
+          tripId,
+          summary: {
+            ma_chuyen: trip.ma_chuyen,
+            ten_tuyen: trip.ten_tuyen,
+            thoi_gian_xuat_ben: trip.thoi_gian_xuat_ben,
+            bien_so_xe: trip.bien_so_xe,
+          },
+        })}
         left={<Ionicons name="qr-code-outline" size={20} color={colors.white} />}
       />
       {checkinNotice ? <Text style={styles.checkinNotice}>{checkinNotice}</Text> : null}
@@ -400,13 +433,17 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
   },
   hero: {
-    backgroundColor: colors.brand,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: radius.lg,
     padding: spacing.lg,
     gap: spacing.sm,
   },
   heroTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     alignItems: 'center',
     justifyContent: 'space-between',
   },
@@ -416,16 +453,16 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   statusText: {
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '800',
   },
   plate: {
-    color: 'rgba(255,255,255,0.82)',
-    fontSize: 12,
+    color: colors.text,
+    fontSize: 17,
     fontWeight: '700',
   },
   route: {
-    color: colors.white,
+    color: colors.text,
     fontSize: 22,
     fontWeight: '800',
     marginTop: spacing.xs,
@@ -436,17 +473,20 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   timeText: {
-    color: colors.white,
-    fontSize: 13,
+    color: colors.brand,
+    flexShrink: 1,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    fontSize: 20,
   },
   driver: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 12,
+    color: colors.muted,
+    fontSize: 15,
   },
   stats: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.surfaceMuted,
     borderRadius: radius.md,
     paddingVertical: spacing.md,
     marginTop: spacing.sm,
@@ -457,18 +497,19 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   statValue: {
-    color: colors.white,
-    fontSize: 19,
+    color: colors.text,
+    fontSize: 22,
     fontWeight: '800',
   },
   statLabel: {
-    color: 'rgba(255,255,255,0.76)',
-    fontSize: 10,
+    color: colors.muted,
+    fontSize: 14,
+    textAlign: 'center',
   },
   statDivider: {
     width: 1,
     height: 26,
-    backgroundColor: 'rgba(255,255,255,0.22)',
+    backgroundColor: colors.border,
   },
   section: {
     backgroundColor: colors.surface,
@@ -484,12 +525,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sectionTitle: {
-    fontSize: 16,
+    flexShrink: 1,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
   },
   sectionCount: {
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '800',
     color: colors.brand,
     backgroundColor: colors.brandSoft,
@@ -527,16 +569,16 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   passengerName: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
   passengerMeta: {
-    fontSize: 11,
+    fontSize: 16,
     color: colors.muted,
   },
   passengerStatus: {
-    fontSize: 11,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.warning,
   },
@@ -544,7 +586,7 @@ const styles = StyleSheet.create({
     color: colors.success,
   },
   checkedTime: {
-    fontSize: 10,
+    fontSize: 14,
     color: colors.success,
     fontWeight: '600',
   },
@@ -559,7 +601,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   seatText: {
-    fontSize: 13,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
   },
@@ -568,7 +610,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    minHeight: 38,
+    minHeight: 48,
     borderRadius: radius.sm,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -582,13 +624,15 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   checkInText: {
+    flexShrink: 1,
+    textAlign: 'center',
     color: colors.brand,
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: '800',
   },
   checkinNotice: {
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 16,
+    lineHeight: 22,
     color: colors.muted,
     textAlign: 'center',
     marginTop: -spacing.xs,
@@ -599,13 +643,13 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg,
   },
   emptyTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
   emptyText: {
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
     textAlign: 'center',
   },
@@ -636,17 +680,18 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   stopName: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
   stopAddress: {
-    fontSize: 11,
+    fontSize: 14,
     color: colors.muted,
   },
   stopType: {
-    fontSize: 10,
+    fontSize: 14,
     fontWeight: '700',
     color: colors.muted,
   },
 });
+

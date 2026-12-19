@@ -129,7 +129,7 @@ export function ForgotPasswordScreen() {
 
   return (
     <Screen scroll keyboardAvoiding style={styles.screen} contentContainerStyle={styles.content}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
 
       <View style={styles.topRow}>
         <Pressable
@@ -139,11 +139,11 @@ export function ForgotPasswordScreen() {
           onPress={() => navigation.goBack()}
           style={styles.backButton}
         >
-          <Ionicons name="chevron-back" size={24} color={colors.white} />
+          <Ionicons name="chevron-back" size={24} color={colors.brand} />
         </Pressable>
       </View>
 
-      <BrandMark subtitle="Khôi phục quyền truy cập" light />
+      <BrandMark subtitle="Khôi phục quyền truy cập" />
 
       <View style={styles.card}>
         {step === 'request' ? (
@@ -222,71 +222,69 @@ export function ForgotPasswordScreen() {
               testID="reset-otp"
             />
 
-            <View>
-              <TextField
-                label="Mật khẩu mới"
-                placeholder="Tối thiểu 8 ký tự"
-                value={password}
-                onChangeText={(value) => {
-                  setPassword(value);
-                  setErrors((current) => ({ ...current, password: undefined }));
-                }}
-                secureTextEntry={!showPassword}
-                autoCapitalize="none"
-                autoComplete="new-password"
-                textContentType="newPassword"
-                error={errors.password}
-                testID="reset-password"
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={showPassword ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
-                hitSlop={10}
-                onPress={() => setShowPassword((value) => !value)}
-                style={styles.eyeButton}
-                testID="reset-password-toggle"
-              >
-                <Ionicons
-                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                  size={20}
-                  color={colors.muted}
-                />
-              </Pressable>
-            </View>
+            <TextField
+              label="Mật khẩu mới"
+              placeholder="Tối thiểu 8 ký tự"
+              value={password}
+              onChangeText={(value) => {
+                setPassword(value);
+                setErrors((current) => ({ ...current, password: undefined }));
+              }}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoComplete="new-password"
+              textContentType="newPassword"
+              error={errors.password}
+              testID="reset-password"
+              trailing={
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
+                  onPress={() => setShowPassword((value) => !value)}
+                  style={styles.eyeButton}
+                  testID="reset-password-toggle"
+                >
+                  <Ionicons
+                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={20}
+                    color={colors.muted}
+                  />
+                </Pressable>
+              }
+            />
 
-            <View>
-              <TextField
-                label="Xác nhận mật khẩu mới"
-                placeholder="Nhập lại mật khẩu mới"
-                value={confirmPassword}
-                onChangeText={(value) => {
-                  setConfirmPassword(value);
-                  setErrors((current) => ({ ...current, confirmPassword: undefined }));
-                }}
-                secureTextEntry={!showConfirmPassword}
-                autoCapitalize="none"
-                autoComplete="new-password"
-                textContentType="newPassword"
-                error={errors.confirmPassword}
-                testID="reset-confirm-password"
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  showConfirmPassword ? 'Ẩn xác nhận mật khẩu mới' : 'Hiện xác nhận mật khẩu mới'
-                }
-                hitSlop={10}
-                onPress={() => setShowConfirmPassword((value) => !value)}
-                style={styles.eyeButton}
-                testID="reset-confirm-password-toggle"
-              >
-                <Ionicons
-                  name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'}
-                  size={20}
-                  color={colors.muted}
-                />
-              </Pressable>
-            </View>
+            <TextField
+              label="Xác nhận mật khẩu mới"
+              placeholder="Nhập lại mật khẩu mới"
+              value={confirmPassword}
+              onChangeText={(value) => {
+                setConfirmPassword(value);
+                setErrors((current) => ({ ...current, confirmPassword: undefined }));
+              }}
+              secureTextEntry={!showConfirmPassword}
+              autoCapitalize="none"
+              autoComplete="new-password"
+              textContentType="newPassword"
+              error={errors.confirmPassword}
+              testID="reset-confirm-password"
+              trailing={
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showConfirmPassword ? 'Ẩn xác nhận mật khẩu mới' : 'Hiện xác nhận mật khẩu mới'
+                  }
+                  onPress={() => setShowConfirmPassword((value) => !value)}
+                  style={styles.eyeButton}
+                  testID="reset-confirm-password-toggle"
+                >
+                  <Ionicons
+                    name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={20}
+                    color={colors.muted}
+                  />
+                </Pressable>
+              }
+            />
 
             <Button
               title="Đặt lại mật khẩu"
@@ -357,7 +355,7 @@ export function ForgotPasswordScreen() {
 
 const styles = StyleSheet.create({
   screen: {
-    backgroundColor: colors.brand,
+    backgroundColor: colors.background,
   },
   content: {
     paddingBottom: spacing.xxl,
@@ -368,10 +366,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   backButton: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -408,14 +406,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   eyeButton: {
-    position: 'absolute',
-    right: spacing.md,
-    top: 38,
-    padding: spacing.xs,
+    width: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   helpText: {
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
     textAlign: 'center',
   },
@@ -427,12 +425,12 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   textButton: {
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
   },
   textButtonLabel: {
     color: colors.brand,
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700',
   },
   textButtonDisabled: {
@@ -452,15 +450,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.successSoft,
   },
   doneTitle: {
-    fontSize: 21,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
     textAlign: 'center',
   },
   doneText: {
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: 16,
+    lineHeight: 22,
     color: colors.muted,
     textAlign: 'center',
   },
 });
+

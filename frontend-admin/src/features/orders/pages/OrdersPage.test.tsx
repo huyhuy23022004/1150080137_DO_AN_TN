@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../tests/test-utils';
@@ -6,12 +6,13 @@ import { OrdersPage } from './OrdersPage';
 
 const mockState = vi.hoisted(() => ({
   paymentMethod: 'TIEN_MAT' as 'TIEN_MAT' | 'VNPAY',
+  role: 'QUAN_TRI_VIEN',
   createVnpay: vi.fn(),
 }));
 
 vi.mock('@/features/auth/auth.store', () => ({
   useAuthStore: (selector: (state: { user: { ten_vai_tro: string } | null }) => unknown): unknown =>
-    selector({ user: { ten_vai_tro: 'QUAN_TRI_VIEN' } }),
+    selector({ user: { ten_vai_tro: mockState.role } }),
 }));
 
 vi.mock('../hooks', () => ({
@@ -116,6 +117,7 @@ vi.mock('../hooks', () => ({
 describe('OrdersPage', () => {
   beforeEach(() => {
     mockState.paymentMethod = 'TIEN_MAT';
+    mockState.role = 'QUAN_TRI_VIEN';
     mockState.createVnpay.mockReset();
     mockState.createVnpay.mockResolvedValue({
       ma_don_ve: 'DV001',
@@ -151,6 +153,21 @@ describe('OrdersPage', () => {
     expect(screen.getByRole('button', { name: /Thu ti/ })).toBeInTheDocument();
   });
 
+  it('tách trạng thái đơn và giao dịch, hiển thị hạn và tổng trong chi tiết', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<OrdersPage />);
+
+    const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+    const cells = within(screen.getByRole('row', { name: /BK001/ })).getAllByRole('cell');
+    expect(cells[headers.indexOf('Trạng thái đơn')]).toHaveTextContent('Chờ thanh toán');
+    expect(cells[headers.indexOf('Thanh toán')]).toHaveTextContent('Chờ xử lý');
+
+    await user.click(screen.getByRole('button', { name: 'Xem đơn BK001' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/Hết hạn thanh toán\s*23\/10\/2026 08:15/);
+    expect(dialog).toHaveTextContent(/Tổng tiền\s*500\.000\s*₫/);
+  });
+
   it('hiển nút thanh toán VNPAY đúng điều kiện và mở link khi bấm', async () => {
     mockState.paymentMethod = 'VNPAY';
     const user = userEvent.setup();
@@ -181,5 +198,16 @@ describe('OrdersPage', () => {
 
     expect(screen.getByRole('button', { name: /Thu ti/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Thanh toán VNPAY' })).not.toBeInTheDocument();
+  });
+
+  it('ẩn thao tác xác nhận tiền mặt với vai trò Điều hành', async () => {
+    mockState.role = 'DIEU_HANH';
+    const user = userEvent.setup();
+
+    renderWithProviders(<OrdersPage />);
+    await user.click(await screen.findByRole('button', { name: /Xem/ }));
+
+    expect(screen.queryByRole('button', { name: /Thu ti/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Xác nhận tiền mặt/)).not.toBeInTheDocument();
   });
 });

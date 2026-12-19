@@ -66,6 +66,7 @@ export interface CreateBookingInput {
   ma_chuyen: number;
   danh_sach_ghe: string[];
   owner_ref: string;
+  hold_ids?: Record<string, string>;
   ma_diem_don: number;
   ma_diem_tra: number;
   ho_ten_khach?: string;

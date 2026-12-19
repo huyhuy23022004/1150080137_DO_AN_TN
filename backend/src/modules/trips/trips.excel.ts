@@ -1,7 +1,7 @@
 import type { TripRecord, TripStatus } from './trips.types';
 import {
-  autoFitColumns,
   createWorkbook,
+  setColumnWidths,
   setupReportSheet,
   styleDataCell,
   styleMoneyCell,
@@ -117,6 +117,6 @@ export async function buildTripsWorkbook(
     };
   }
 
-  autoFitColumns(worksheet);
+  setColumnWidths(worksheet, [7, 12, 30, 16, 18, 26, 18, 18, 18, 20, 22, 16, 36]);
   return workbookToBuffer(workbook);
 }

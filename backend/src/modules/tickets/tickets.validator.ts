@@ -10,6 +10,10 @@ export const tripPassengersValidators: ValidationChain[] = [
 ];
 
 export const checkinValidators: ValidationChain[] = [
+  body('ma_chuyen')
+    .optional()
+    .custom((value) => Number.isSafeInteger(value) && value > 0)
+    .withMessage('Mã chuyến không hợp lệ'),
   body('ma_qr')
     .optional()
     .isString()

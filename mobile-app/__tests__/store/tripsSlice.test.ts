@@ -56,14 +56,16 @@ describe('trips slice', () => {
   });
 
   it('appends additional pages without duplicating trips', () => {
-    const loaded = tripsReducer(undefined, searchTrips.fulfilled(result, 'request-1', searchInput));
+    const searching = tripsReducer(undefined, searchTrips.pending('request-1', searchInput));
+    const firstPage = { ...result, meta: { ...result.meta, total: 21, total_pages: 2 } };
+    const loaded = tripsReducer(searching, searchTrips.fulfilled(firstPage, 'request-1', searchInput));
     const extraTrip: Trip = { ...trip, ma_chuyen: 2 };
     const pageTwo: TripSearchResult = {
       items: [trip, extraTrip],
       meta: { page: 2, limit: 20, total: 21, total_pages: 2 },
     };
-    const pending = tripsReducer(loaded, loadMoreTrips.pending('request-2'));
-    const state = tripsReducer(pending, loadMoreTrips.fulfilled(pageTwo, 'request-2'));
+    const pending = tripsReducer(loaded, loadMoreTrips.pending('request-2', 'request-1'));
+    const state = tripsReducer(pending, loadMoreTrips.fulfilled(pageTwo, 'request-2', 'request-1'));
 
     expect(state.items).toHaveLength(2);
     expect(state.items[1]?.ma_chuyen).toBe(2);
@@ -72,9 +74,11 @@ describe('trips slice', () => {
   });
 
   it('retains previous results and exposes an error on failure', () => {
-    const loaded = tripsReducer(undefined, searchTrips.fulfilled(result, 'request-1', searchInput));
+    const searching = tripsReducer(undefined, searchTrips.pending('request-1', searchInput));
+    const loaded = tripsReducer(searching, searchTrips.fulfilled(result, 'request-1', searchInput));
+    const retrying = tripsReducer(loaded, searchTrips.pending('request-2', searchInput));
     const state = tripsReducer(
-      loaded,
+      retrying,
       searchTrips.rejected(null, 'request-2', searchInput, 'Mất kết nối máy chủ'),
     );
 

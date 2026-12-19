@@ -1,4 +1,7 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { isDuplicateEntryError } from '../../common/errors/db-errors';
+import { withTransaction } from '../../db/transaction';
+import type { DbExecutor } from '../../db/types';
 import { pool } from '../../config/database';
 import type { RoleName } from '../../common/constants';
 import { toIsoUtc } from '../../utils/datetime';
@@ -14,9 +17,16 @@ import type {
   PayrollUser,
   SalaryRecord,
   SaveSalaryInput,
+  SaveSalaryResult,
   ShiftAggregate,
   ShiftRecord,
 } from './payroll.types';
+
+const GENERATED_SALARY_COLUMNS = [
+  'ma_cau_hinh', 'luong_co_ban', 'so_ca_lam', 'tien_luong_ca', 'don_gia_gio',
+  'so_chuyen_hoan_thanh', 'phu_cap_chuyen', 'muc_phu_cap_chuyen', 'thuong_doanh_so',
+  'ty_le_hoa_hong', 'tong_thu_nhap', 'giam_tru_tncn', 'thue_tncn', 'thuc_linh',
+] as const satisfies readonly (keyof SaveSalaryInput)[];
 
 interface UserRow extends RowDataPacket {
   ma_nguoi_dung: string | number;
@@ -429,9 +439,11 @@ export class PayrollRepository implements PayrollRepositoryPort {
     return config;
   }
 
-  public async findSalaryById(id: string): Promise<SalaryRecord | null> {
-    const [rows] = await pool.execute<SalaryRow[]>(
-      `${SALARY_SELECT} WHERE b.\`ma_luong\` = ? LIMIT 1`,
+  public async findSalaryById(
+    id: string, executor: DbExecutor = pool, lock = false,
+  ): Promise<SalaryRecord | null> {
+    const [rows] = await executor.execute<SalaryRow[]>(
+      `${SALARY_SELECT} WHERE b.\`ma_luong\` = ? LIMIT 1${lock ? ' FOR UPDATE OF b' : ''}`,
       [id],
     );
     return rows[0] ? mapSalary(rows[0]) : null;
@@ -469,65 +481,61 @@ export class PayrollRepository implements PayrollRepositoryPort {
     return rows.map(mapSalary);
   }
 
-  public async saveSalary(input: SaveSalaryInput): Promise<void> {
-    await pool.execute(
-      `INSERT INTO \`bang_luong\`
-        (\`ma_nguoi_dung\`, \`thang\`, \`nam\`, \`ma_cau_hinh\`, \`luong_co_ban\`,
-         \`so_ca_lam\`, \`tien_luong_ca\`, \`don_gia_gio\`, \`so_chuyen_hoan_thanh\`,
-         \`phu_cap_chuyen\`, \`muc_phu_cap_chuyen\`, \`thuong_doanh_so\`,
-         \`ty_le_hoa_hong\`, \`tong_thu_nhap\`, \`giam_tru_tncn\`, \`thue_tncn\`,
-         \`thuc_linh\`)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         \`ma_cau_hinh\` = VALUES(\`ma_cau_hinh\`),
-         \`luong_co_ban\` = VALUES(\`luong_co_ban\`),
-         \`so_ca_lam\` = VALUES(\`so_ca_lam\`),
-         \`tien_luong_ca\` = VALUES(\`tien_luong_ca\`),
-         \`don_gia_gio\` = VALUES(\`don_gia_gio\`),
-         \`so_chuyen_hoan_thanh\` = VALUES(\`so_chuyen_hoan_thanh\`),
-         \`phu_cap_chuyen\` = VALUES(\`phu_cap_chuyen\`),
-         \`muc_phu_cap_chuyen\` = VALUES(\`muc_phu_cap_chuyen\`),
-         \`thuong_doanh_so\` = VALUES(\`thuong_doanh_so\`),
-         \`ty_le_hoa_hong\` = VALUES(\`ty_le_hoa_hong\`),
-         \`tong_thu_nhap\` = VALUES(\`tong_thu_nhap\`),
-         \`giam_tru_tncn\` = VALUES(\`giam_tru_tncn\`),
-         \`thue_tncn\` = VALUES(\`thue_tncn\`),
-         \`thuc_linh\` = VALUES(\`thuc_linh\`),
-         \`phu_cap_them\` = 0,
-         \`khau_tru\` = 0,
-         \`ghi_chu_dieu_chinh\` = NULL,
-         \`nguoi_dieu_chinh\` = NULL,
-         \`thoi_gian_dieu_chinh\` = NULL`,
-      [
-        input.ma_nguoi_dung,
-        input.thang,
-        input.nam,
-        input.ma_cau_hinh,
-        input.luong_co_ban,
-        input.so_ca_lam,
-        input.tien_luong_ca,
-        input.don_gia_gio,
-        input.so_chuyen_hoan_thanh,
-        input.phu_cap_chuyen,
-        input.muc_phu_cap_chuyen,
-        input.thuong_doanh_so,
-        input.ty_le_hoa_hong,
-        input.tong_thu_nhap,
-        input.giam_tru_tncn,
-        input.thue_tncn,
-        input.thuc_linh,
-      ],
-    );
+  public async saveSalary(input: SaveSalaryInput): Promise<SaveSalaryResult> {
+    const key = [input.ma_nguoi_dung, input.thang, input.nam];
+    const values = GENERATED_SALARY_COLUMNS.map(column => input[column]);
+    return withTransaction(async connection => {
+      const readLocked = async () => {
+        const [rows] = await connection.execute<RowDataPacket[]>(
+          `SELECT ma_luong, trang_thai_chi_tra FROM bang_luong
+            WHERE ma_nguoi_dung = ? AND thang = ? AND nam = ? FOR UPDATE`,
+          key,
+        );
+        return rows[0];
+      };
+
+      let current = await readLocked();
+      if (!current) {
+        const columns = ['ma_nguoi_dung', 'thang', 'nam', ...GENERATED_SALARY_COLUMNS];
+        try {
+          await connection.execute(
+            `INSERT INTO bang_luong (${columns.join(', ')})
+             VALUES (${columns.map(() => '?').join(', ')})`,
+            [...key, ...values],
+          );
+          return 'inserted';
+        } catch (error) {
+          // At READ COMMITTED a concurrent insert can win the unique key.
+          if (!isDuplicateEntryError(error)) throw error;
+          current = await readLocked();
+          if (!current) throw error;
+        }
+      }
+
+      if (current.trang_thai_chi_tra === 'DA_CHI') return 'locked';
+
+      const [result] = await connection.execute<ResultSetHeader>(
+        `UPDATE bang_luong SET
+           ${GENERATED_SALARY_COLUMNS.map(column => `${column} = ?`).join(', ')},
+           phu_cap_them = 0, khau_tru = 0, ghi_chu_dieu_chinh = NULL,
+           nguoi_dieu_chinh = NULL, thoi_gian_dieu_chinh = NULL
+         WHERE ma_luong = ? AND trang_thai_chi_tra <> 'DA_CHI'`,
+        [...values, String(current.ma_luong)],
+      );
+      // mysql2 exposes the server's Changed count separately from matched rows.
+      return result.changedRows === 0 ? 'unchanged' : 'updated';
+    }, { isolation: 'READ COMMITTED' });
   }
 
   public async updateSalaryPaymentStatus(
     id: string,
     status: SalaryRecord['trang_thai_chi_tra'],
+    executor: DbExecutor = pool,
   ): Promise<void> {
-    await pool.execute('UPDATE `bang_luong` SET `trang_thai_chi_tra` = ? WHERE `ma_luong` = ?', [
-      status,
-      id,
-    ]);
+    await executor.execute(
+      "UPDATE bang_luong SET trang_thai_chi_tra = ? WHERE ma_luong = ? AND trang_thai_chi_tra <> 'DA_CHI'",
+      [status, id],
+    );
   }
 
   public async updateSalaryAdjustment(
@@ -541,8 +549,9 @@ export class PayrollRepository implements PayrollRepositoryPort {
       ghi_chu: string | null;
       nguoi_dieu_chinh: string | null;
     },
+    executor: DbExecutor = pool,
   ): Promise<void> {
-    await pool.execute(
+    await executor.execute(
       `UPDATE \`bang_luong\`
        SET \`phu_cap_them\` = ?, \`khau_tru\` = ?, \`tong_thu_nhap\` = ?,
            \`thue_tncn\` = ?, \`thuc_linh\` = ?, \`ghi_chu_dieu_chinh\` = ?,

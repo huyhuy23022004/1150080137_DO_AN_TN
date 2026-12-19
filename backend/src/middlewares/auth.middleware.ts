@@ -7,7 +7,7 @@ import type { TokenService } from '../modules/auth/token.service';
 const BEARER_PATTERN = /^Bearer\s+(.+)$/i;
 
 export function createAuthMiddleware(tokenService: TokenService): RequestHandler {
-  return (req, _res, next) => {
+  return async (req, res, next) => {
     try {
       const authorization = req.headers.authorization;
 
@@ -30,7 +30,8 @@ export function createAuthMiddleware(tokenService: TokenService): RequestHandler
         );
       }
 
-      const claims = tokenService.verifyAccessToken(token);
+      const claims = await tokenService.authorizeAccess(token);
+      res.locals.authProfile = claims.profile;
 
       req.user = {
         ma_nguoi_dung: claims.sub,

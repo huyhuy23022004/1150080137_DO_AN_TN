@@ -1,3 +1,4 @@
+import type { PoolConnection } from 'mysql2/promise';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/database';
 import { isRoleName, type RoleName } from '../../common/constants';
@@ -112,9 +113,9 @@ export class AuthRepository implements AuthRepositoryPort {
     return row ? mapUserRow(row) : null;
   }
 
-  public async findUserById(userId: string): Promise<AuthUserRecord | null> {
-    const [rows] = await pool.execute<UserRow[]>(
-      `${USER_SELECT} WHERE u.\`ma_nguoi_dung\` = ? LIMIT 1`,
+  public async findUserById(userId: string, lock?: PoolConnection): Promise<AuthUserRecord | null> {
+    const [rows] = await (lock ?? pool).execute<UserRow[]>(
+      `${USER_SELECT} WHERE u.\`ma_nguoi_dung\` = ? LIMIT 1${lock ? ' FOR UPDATE OF u' : ''}`,
       [userId],
     );
 

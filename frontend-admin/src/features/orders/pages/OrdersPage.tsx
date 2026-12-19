@@ -8,8 +8,6 @@ import {
   Drawer,
   Empty,
   Input,
-  InputNumber,
-  Modal,
   Select,
   Space,
   Table,
@@ -20,9 +18,9 @@ import {
 } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { sessionSignal } from '@/api/session';
 import { PageHeader } from '@/components/common/PageHeader';
 import { QueryErrorAlert } from '@/components/common/QueryErrorAlert';
-import { TableToolbar } from '@/components/common/TableToolbar';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { canConfirmCash } from '@/lib/roles';
 import { formatCurrency, formatDateTime } from '@/lib/format';
@@ -41,10 +39,12 @@ import {
   useCancelBooking,
   useConfirmCashBooking,
   useCreateVnpayPayment,
-  useRefundBooking,
 } from '../hooks';
 import { OrderPaymentTag, OrderStatusTags } from '../OrderStatusTags';
+import { RefundModal } from '../RefundModal';
+import { canRefund } from '../refund';
 import { TicketQrList } from '../TicketQrList';
+import './orders.css';
 
 interface PaginationState {
   page: number;
@@ -99,7 +99,7 @@ function seatSummary(record: BookingListItem) {
     return (
       <Space size={[4, 4]} wrap>
         {record.danh_sach_ghe.map((seat) => (
-          <Tag key={seat}>{seat}</Tag>
+          <Tag key={seat} className="order-seat">{seat}</Tag>
         ))}
         <Typography.Text type="secondary">({record.so_ve} vé)</Typography.Text>
       </Space>
@@ -127,9 +127,7 @@ export function OrdersPage() {
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [pagination, setPagination] = useState<PaginationState>({ page: 1, limit: 20 });
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [refundOpen, setRefundOpen] = useState(false);
-  const [refundReason, setRefundReason] = useState('');
-  const [refundAmount, setRefundAmount] = useState(0);
+  const [refundId, setRefundId] = useState<string | null>(null);
 
   const filters = useMemo(
     () => ({
@@ -147,13 +145,13 @@ export function OrdersPage() {
     [dateRange, pagination, search, status],
   );
 
+  const session = sessionSignal();
   const pageVisible = usePageVisibility();
   const bookingsQuery = useBookings(filters);
   const detailQuery = useBookingDetail(detailId, pageVisible);
   const cancelMutation = useCancelBooking();
   const cashMutation = useConfirmCashBooking();
   const vnpayMutation = useCreateVnpayPayment();
-  const refundMutation = useRefundBooking();
   const canCash = user ? canConfirmCash(user.ten_vai_tro) : false;
   const detail = detailQuery.data;
   const paymentFallbackStatus: PaymentStatus | null =
@@ -204,7 +202,7 @@ export function OrdersPage() {
       okButtonProps: { danger: true },
     });
 
-    if (!confirmed) {
+    if (!confirmed || session.aborted) {
       return;
     }
 
@@ -228,6 +226,10 @@ export function OrdersPage() {
 
     try {
       const payment = await vnpayMutation.mutateAsync(detail.ma_don_ve);
+      if (session.aborted) {
+        paymentTab?.close();
+        return;
+      }
       if (paymentTab) {
         paymentTab.location.href = payment.payment_url;
       } else {
@@ -235,6 +237,7 @@ export function OrdersPage() {
       }
     } catch (error) {
       paymentTab?.close();
+      if (session.aborted) return;
       message.error(error instanceof Error ? error.message : 'Không thể mở trang thanh toán VNPAY');
       await Promise.allSettled([detailQuery.refetch(), bookingsQuery.refetch()]);
     }
@@ -252,7 +255,7 @@ export function OrdersPage() {
       cancelText: 'Hủy',
     });
 
-    if (!confirmed) {
+    if (!confirmed || session.aborted) {
       return;
     }
 
@@ -264,75 +267,25 @@ export function OrdersPage() {
     }
   }
 
-  function openRefundModal(): void {
-    if (!detail) {
-      return;
-    }
-
-    const activeTotal = detail.chi_tiet_ve
-      .filter((ticket) => ticket.trang_thai_ve === 'HIEU_LUC')
-      .reduce((sum, ticket) => sum + Number(ticket.gia_ve), 0);
-    setRefundReason('');
-    setRefundAmount(Number.isFinite(activeTotal) && activeTotal > 0 ? activeTotal : 0);
-    setRefundOpen(true);
-  }
-
-  async function handleRefund(): Promise<void> {
-    if (!detail) {
-      return;
-    }
-
-    const reason = refundReason.trim();
-    if (reason.length < 5) {
-      message.warning('Vui lòng nhập lý do hoàn tiền ít nhất 5 ký tự');
-      return;
-    }
-
-    if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
-      message.warning('Số tiền hoàn phải lớn hơn 0');
-      return;
-    }
-
-    try {
-      await refundMutation.mutateAsync({
-        id: detail.ma_don_ve,
-        input: { ly_do: reason, so_tien_hoan: refundAmount },
-      });
-      message.success('Đã hủy vé và ghi nhận hoàn tiền');
-      setRefundOpen(false);
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : 'Hoàn tiền thất bại');
-    }
-  }
-
   const columns: TableColumnsType<BookingListItem> = [
     {
       title: 'Mã đơn',
       dataIndex: 'ma_dinh_danh_don',
       key: 'ma_dinh_danh_don',
-      width: 180,
+      width: 134,
       render: (value: string, record) => (
         <div>
-          <Typography.Text strong>{value}</Typography.Text>
+          <Typography.Text className="order-code" strong>
+            {value}
+          </Typography.Text>
           <div className="table-subtext">{formatDateTime(record.thoi_gian_tao)}</div>
-        </div>
-      ),
-    },
-    {
-      title: 'Khách hàng',
-      key: 'khach',
-      width: 180,
-      render: (_value, record) => (
-        <div>
-          <div>{record.ho_ten_khach}</div>
-          <div className="table-subtext">{record.so_dien_thoai_khach}</div>
         </div>
       ),
     },
     {
       title: 'Chuyến',
       key: 'chuyen',
-      width: 240,
+      width: 134,
       render: (_value, record) => (
         <div>
           <div>{record.ten_tuyen ?? '—'}</div>
@@ -347,16 +300,28 @@ export function OrdersPage() {
     {
       title: 'Ghế',
       key: 'ghe',
-      width: 170,
+      width: 68,
       render: (_value, record) => seatSummary(record),
     },
     {
-      title: 'Thanh toán',
-      key: 'thanh_toan',
-      width: 160,
+      title: 'Khách hàng',
+      key: 'khach',
+      width: 103,
       render: (_value, record) => (
         <div>
-          <div>{formatCurrency(record.tong_tien)}</div>
+          <div>{record.ho_ten_khach}</div>
+          <div className="table-subtext">{record.so_dien_thoai_khach}</div>
+        </div>
+      ),
+    },
+    {
+      title: 'Tổng tiền',
+      key: 'thanh_toan',
+      width: 112,
+      align: 'right',
+      render: (_value, record) => (
+        <div>
+          <strong>{formatCurrency(record.tong_tien)}</strong>
           <div className="table-subtext">
             {record.phuong_thuc_thanh_toan
               ? PAYMENT_METHOD_LABELS[record.phuong_thuc_thanh_toan]
@@ -366,21 +331,30 @@ export function OrdersPage() {
       ),
     },
     {
-      title: 'Trạng thái',
+      title: 'Trạng thái đơn',
       key: 'trang_thai',
-      width: 160,
-      render: (_value, record) => <OrderStatusTags order={record} />,
+      width: 130,
+      render: (_value, record) => <OrderStatusTags order={record} kind="order" />,
     },
     {
-      title: '',
+      title: 'Thanh toán',
+      key: 'trang_thai_thanh_toan',
+      width: 124,
+      render: (_value, record) => <OrderStatusTags order={record} kind="payment" />,
+    },
+    {
+      title: 'Xem',
       key: 'actions',
-      width: 64,
+      width: 56,
+      align: 'center',
+      fixed: 'right',
       render: (_value, record) => (
         <Button
           type="text"
+          className="order-open"
           icon={<EyeOutlined />}
           aria-label={`Xem đơn ${record.ma_dinh_danh_don}`}
-          onClick={() => setDetailId(record.ma_don_ve)}
+          onClick={() => { setRefundId(null); setDetailId(record.ma_don_ve); }}
         />
       ),
     },
@@ -398,72 +372,67 @@ export function OrdersPage() {
     detail.thanh_toan.some(
       (payment) => payment.phuong_thuc === 'TIEN_MAT' && payment.trang_thai === 'CHO_XU_LY',
     );
-  const canRefund =
-    detail?.trang_thai_don === 'DA_THANH_TOAN' &&
+  const showRefund =
+    detail && detail.ma_don_ve === detailId && !detailQuery.isError && canRefund(user, detail) &&
     detail.chi_tiet_ve.some((ticket) => ticket.trang_thai_ve === 'HIEU_LUC');
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+    <div className="orders-page">
       <PageHeader
-        title="Đơn vé"
-        description="Tra cứu đơn, xem chi tiết, hủy đơn chờ thanh toán và xác nhận tiền mặt."
+        title="Danh sách đơn vé"
+        extra={
+          <Button
+            icon={<ReloadOutlined />}
+            loading={bookingsQuery.isFetching}
+            onClick={() => void bookingsQuery.refetch()}
+          >
+            Làm mới
+          </Button>
+        }
       />
 
       <Card className="page-card">
-        <TableToolbar
-          left={
-            <Space wrap>
-              <Input.Search
-                allowClear
-                placeholder="Mã đơn, tên, số điện thoại..."
-                style={{ width: 280 }}
-                onSearch={(value) => {
-                  setSearch(value.trim());
-                  setPagination((current) => ({ ...current, page: 1 }));
-                }}
-              />
-              <Select<OrderStatusFilter>
-                allowClear
-                placeholder="Trạng thái đơn"
-                style={{ width: 180 }}
-                value={status}
-                options={ORDER_STATUS_OPTIONS}
-                onChange={(value) => {
-                  setStatus(value);
-                  setPagination((current) => ({ ...current, page: 1 }));
-                }}
-              />
-              <DatePicker.RangePicker
-                value={dateRange}
-                format="DD/MM/YYYY"
-                placeholder={['Từ ngày', 'Đến ngày']}
-                onChange={(values) => {
-                  setDateRange(values ? [values[0]!, values[1]!] : null);
-                  setPagination((current) => ({ ...current, page: 1 }));
-                }}
-              />
-              <Button
-                onClick={() => {
-                  setSearch('');
-                  setStatus(undefined);
-                  setDateRange(null);
-                  setPagination((current) => ({ ...current, page: 1 }));
-                }}
-              >
-                Xóa lọc
-              </Button>
-            </Space>
-          }
-          right={
-            <Button
-              icon={<ReloadOutlined />}
-              loading={bookingsQuery.isFetching}
-              onClick={() => void bookingsQuery.refetch()}
-            >
-              Làm mới
-            </Button>
-          }
-        />
+        <div className="order-filters">
+          <Input.Search
+            allowClear
+            aria-label="Tìm đơn theo mã đơn, tên hoặc số điện thoại"
+            placeholder="Mã đơn, tên, số điện thoại..."
+            onSearch={(value) => {
+              setSearch(value.trim());
+              setPagination((current) => ({ ...current, page: 1 }));
+            }}
+          />
+          <Select<OrderStatusFilter>
+            allowClear
+            aria-label="Lọc theo trạng thái đơn"
+            placeholder="Trạng thái đơn"
+            value={status}
+            options={ORDER_STATUS_OPTIONS}
+            onChange={(value) => {
+              setStatus(value);
+              setPagination((current) => ({ ...current, page: 1 }));
+            }}
+          />
+          <DatePicker.RangePicker
+            value={dateRange}
+            format="DD/MM/YYYY"
+            placeholder={['Từ ngày', 'Đến ngày']}
+            onChange={(values) => {
+              setDateRange(values ? [values[0]!, values[1]!] : null);
+              setPagination((current) => ({ ...current, page: 1 }));
+            }}
+          />
+          <Button
+            onClick={() => {
+              setSearch('');
+              setStatus(undefined);
+              setDateRange(null);
+              setPagination((current) => ({ ...current, page: 1 }));
+            }}
+          >
+            Xóa lọc
+          </Button>
+        </div>
 
         {bookingsQuery.isError ? (
           <QueryErrorAlert
@@ -479,7 +448,7 @@ export function OrdersPage() {
             columns={columns}
             dataSource={bookingsQuery.data?.items ?? []}
             loading={bookingsQuery.isFetching}
-            scroll={{ x: 1154 }}
+            scroll={{ x: 861 }}
             locale={{ emptyText: <Empty description="Chưa có đơn vé" /> }}
             pagination={{
               current: pagination.page,
@@ -494,17 +463,27 @@ export function OrdersPage() {
       </Card>
 
       <Drawer
+        className="order-detail"
         title={detail ? `Đơn ${detail.ma_dinh_danh_don}` : 'Chi tiết đơn vé'}
         open={Boolean(detailId)}
-        width={560}
+        width={620}
         loading={detailQuery.isLoading}
-        onClose={() => setDetailId(null)}
-        extra={
-          detail ? (
-            <Space wrap>
-              {canRefund ? (
-                <Button danger onClick={openRefundModal}>
+        onClose={() => { setRefundId(null); setDetailId(null); }}
+        footer={
+          showRefund || canCancel || canPayVnpay || canCashConfirm ? (
+            <div className="order-actions">
+              {showRefund ? (
+                <Button danger onClick={() => setRefundId(detailId)}>
                   Hủy & Hoàn tiền
+                </Button>
+              ) : null}
+              {canCancel ? (
+                <Button
+                  danger
+                  loading={cancelMutation.isPending}
+                  onClick={() => void handleCancel()}
+                >
+                  Hủy đơn
                 </Button>
               ) : null}
               {canPayVnpay ? (
@@ -525,16 +504,7 @@ export function OrdersPage() {
                   Thu tiền mặt
                 </Button>
               ) : null}
-              {canCancel ? (
-                <Button
-                  danger
-                  loading={cancelMutation.isPending}
-                  onClick={() => void handleCancel()}
-                >
-                  Hủy đơn
-                </Button>
-              ) : null}
-            </Space>
+            </div>
           ) : null
         }
       >
@@ -545,17 +515,36 @@ export function OrdersPage() {
             onRetry={() => void detailQuery.refetch()}
           />
         ) : detail ? (
-          <Space direction="vertical" size={20} style={{ width: '100%' }}>
+          <div className="order-sections">
+            <dl className="order-summary">
+              <div>
+                <dt>Trạng thái đơn</dt>
+                <dd>
+                  <OrderStatusTags order={detail} />
+                </dd>
+              </div>
+              <div>
+                <dt>Thanh toán</dt>
+                <dd>
+                  {paymentFallbackStatus ? (
+                    <OrderPaymentTag fallbackStatus={paymentFallbackStatus} />
+                  ) : '—'}
+                </dd>
+              </div>
+              <div className="order-total">
+                <dt>Tổng tiền</dt>
+                <dd>{formatCurrency(detail.tong_tien)}</dd>
+              </div>
+              <div className="order-expiry">
+                <dt>Hết hạn thanh toán</dt>
+                <dd>{formatDateTime(detail.thoi_gian_het_han)}</dd>
+              </div>
+            </dl>
             <Descriptions
-              bordered
+              colon={false}
               size="small"
               column={1}
               items={[
-                {
-                  key: 'status',
-                  label: 'Trạng thái',
-                  children: <OrderStatusTags order={detail} />,
-                },
                 {
                   key: 'customer',
                   label: 'Khách hàng',
@@ -582,13 +571,6 @@ export function OrdersPage() {
                   children: pointLabel(detail.ten_diem_tra, detail.ma_diem_tra),
                 },
                 {
-                  key: 'total',
-                  label: 'Tổng tiền',
-                  children: (
-                    <Typography.Text strong>{formatCurrency(detail.tong_tien)}</Typography.Text>
-                  ),
-                },
-                {
                   key: 'refund',
                   label: 'Đã hoàn',
                   children: formatCurrency(detail.so_tien_hoan),
@@ -602,11 +584,6 @@ export function OrdersPage() {
                   key: 'created',
                   label: 'Thời gian tạo',
                   children: formatDateTime(detail.thoi_gian_tao),
-                },
-                {
-                  key: 'expires',
-                  label: 'Hết hạn thanh toán',
-                  children: formatDateTime(detail.thoi_gian_het_han),
                 },
               ]}
             />
@@ -622,14 +599,16 @@ export function OrdersPage() {
                   tripLabel={tripLabel(detail)}
                 />
               ) : (
-                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                <div>
                   {detail.chi_tiet_ve.map((ticket) => (
-                    <Card key={ticket.ma_ve} size="small">
-                      <Space wrap size={[10, 6]}>
+                    <div className="order-line" key={ticket.ma_ve}>
+                      <div>
                         <Tag color={ticket.trang_thai_ve === 'HIEU_LUC' ? 'blue' : 'red'}>
                           Ghế {ticket.ky_hieu_ghe}
                         </Tag>
-                        <Typography.Text strong>{formatCurrency(ticket.gia_ve)}</Typography.Text>
+                        <div className="table-subtext">Mã vé: {ticket.ma_ve}</div>
+                      </div>
+                      <Space wrap size={[8, 4]}>
                         <Tag
                           color={
                             detail.trang_thai_don === 'DA_THANH_TOAN' &&
@@ -649,87 +628,50 @@ export function OrdersPage() {
                             {ticketCheckinLabel(ticket)}
                           </Tag>
                         ) : null}
-                        <Typography.Text type="secondary">Mã vé: {ticket.ma_ve}</Typography.Text>
                       </Space>
-                    </Card>
+                      <strong>{formatCurrency(ticket.gia_ve)}</strong>
+                    </div>
                   ))}
-                </Space>
+                </div>
               )}
             </div>
 
             <div>
-              <Typography.Title level={5}>Thanh toán</Typography.Title>
-              <OrderPaymentTag order={detail} fallbackStatus={paymentFallbackStatus} />
+              <Typography.Title level={5}>Giao dịch thanh toán</Typography.Title>
               {detail.thanh_toan.length === 0 ? (
                 <Typography.Text type="secondary">Chưa có giao dịch thanh toán.</Typography.Text>
               ) : (
-                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                <div>
                   {detail.thanh_toan.map((payment) => (
-                    <Card key={payment.ma_thanh_toan} size="small">
-                      <Space wrap>
+                    <div className="order-line" key={payment.ma_thanh_toan}>
+                      <div>
                         <Typography.Text strong>
                           {PAYMENT_METHOD_LABELS[payment.phuong_thuc]}
                         </Typography.Text>
-                        <OrderPaymentTag order={detail} fallbackStatus={payment.trang_thai} />
-                        <Typography.Text>{formatCurrency(payment.so_tien)}</Typography.Text>
-                        <Typography.Text type="secondary">
+                        <div className="table-subtext">
                           {formatDateTime(payment.thoi_gian_thanh_toan)}
-                        </Typography.Text>
-                      </Space>
-                    </Card>
+                        </div>
+                      </div>
+                      <OrderPaymentTag fallbackStatus={payment.trang_thai} />
+                      <strong>{formatCurrency(payment.so_tien)}</strong>
+                    </div>
                   ))}
-                </Space>
+                </div>
               )}
             </div>
-          </Space>
+          </div>
         ) : null}
       </Drawer>
 
-      <Modal
-        title="Hủy vé & Hoàn tiền"
-        open={refundOpen}
-        okText="Xác nhận hoàn tiền"
-        cancelText="Hủy"
-        okButtonProps={{ danger: true }}
-        confirmLoading={refundMutation.isPending}
-        onOk={() => void handleRefund()}
-        onCancel={() => setRefundOpen(false)}
-      >
-        <Space direction="vertical" size={14} style={{ width: '100%' }}>
-          <Typography.Text type="secondary">
-            Vé sẽ được hủy, ghế được giải phóng và ghi nhận hoàn tiền cho đơn{' '}
-            {detail?.ma_dinh_danh_don}.
-          </Typography.Text>
-          <div>
-            <Typography.Text strong>Lý do hoàn tiền</Typography.Text>
-            <Input.TextArea
-              rows={3}
-              maxLength={500}
-              showCount
-              value={refundReason}
-              placeholder="Ví dụ: Khách yêu cầu hủy vé trước giờ khởi hành"
-              onChange={(event) => setRefundReason(event.target.value)}
-            />
-          </div>
-          <div>
-            <Typography.Text strong>Số tiền hoàn</Typography.Text>
-            <InputNumber
-              min={1}
-              max={
-                detail
-                  ? detail.chi_tiet_ve
-                      .filter((ticket) => ticket.trang_thai_ve === 'HIEU_LUC')
-                      .reduce((sum, ticket) => sum + Number(ticket.gia_ve), 0)
-                  : undefined
-              }
-              addonAfter="đ"
-              style={{ width: '100%' }}
-              value={refundAmount}
-              onChange={(value) => setRefundAmount(value ?? 0)}
-            />
-          </div>
-        </Space>
-      </Modal>
-    </Space>
+      {refundId && refundId === detailId && (
+        <RefundModal
+          key={`${refundId}-${user.ma_nguoi_dung}-${user.ten_vai_tro}-${user.ma_chi_nhanh}`}
+          id={refundId}
+          user={user}
+          query={detailQuery}
+          onClose={() => setRefundId(null)}
+        />
+      )}
+    </div>
   );
 }

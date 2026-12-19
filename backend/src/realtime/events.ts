@@ -1,6 +1,7 @@
 type Listener<T> = (event: T) => void;
 
 export interface SeatHeldRealtimeEvent {
+  hold_id?: string;
   ma_chuyen: number;
   danh_sach_ghe: string[];
   owner_ref: string;
@@ -12,6 +13,7 @@ export interface SeatHeldRealtimeEvent {
 }
 
 export interface SeatReleasedRealtimeEvent {
+  hold_ids?: Record<string, string>;
   ma_chuyen: number;
   danh_sach_ghe: string[];
   owner_ref?: string;
@@ -65,4 +67,16 @@ export function publishSeatReleased(event: SeatReleasedRealtimeEvent): void {
 
 export function publishSeatBooked(event: SeatBookedRealtimeEvent): void {
   emit(bookedListeners, event);
+}
+
+type AccessListener = (userId: string) => Promise<void>;
+const accessListeners = new Set<AccessListener>();
+
+export function onAccessChanged(listener: AccessListener): () => void {
+  accessListeners.add(listener);
+  return () => accessListeners.delete(listener);
+}
+
+export async function publishAccessChanged(userId: string): Promise<void> {
+  await Promise.all([...accessListeners].map((listener) => listener(userId)));
 }

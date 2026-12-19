@@ -154,7 +154,7 @@ export class UserRepository implements UserRepositoryPort {
     };
   }
 
-  public async findById(id: string, executor: DbExecutor = pool): Promise<UserWithPassword | null> {
+  public async findById(id: string, executor: DbExecutor = pool, lock = false): Promise<UserWithPassword | null> {
     const [rows] = await executor.execute<UserRow[]>(
       `SELECT
          u.\`ma_nguoi_dung\`, u.\`ma_vai_tro\`, v.\`ten_vai_tro\`, u.\`ma_chi_nhanh\`,
@@ -163,7 +163,7 @@ export class UserRepository implements UserRepositoryPort {
        FROM \`nguoi_dung\` u
        INNER JOIN \`vai_tro\` v ON v.\`ma_vai_tro\` = u.\`ma_vai_tro\`
        LEFT JOIN \`chi_nhanh\` c ON c.\`ma_chi_nhanh\` = u.\`ma_chi_nhanh\`
-       WHERE u.\`ma_nguoi_dung\` = ? LIMIT 1`,
+       WHERE u.\`ma_nguoi_dung\` = ? LIMIT 1${lock ? ' FOR UPDATE OF u' : ''}`,
       [id],
     );
 

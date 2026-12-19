@@ -135,6 +135,7 @@ export interface CreateBookingInput {
   ma_chuyen: number;
   danh_sach_ghe: string[];
   owner_ref: string;
+  hold_ids?: Record<string, string>;
   ma_diem_don: number;
   ma_diem_tra: number;
   ho_ten_khach?: string;
@@ -248,7 +249,9 @@ export interface BookingRepositoryPort {
   createTickets(inputs: CreateTicketInput[], executor: DbExecutor): Promise<void>;
   createPayment(input: CreatePaymentInput, executor: DbExecutor): Promise<string>;
   findOrderById(id: string, executor?: DbExecutor): Promise<BookingRecord | null>;
-  lockOrder(id: string, executor: DbExecutor): Promise<BookingRecord | null>;
+  databaseTime(): Promise<number>;
+  lockOrder(id: string, executor: DbExecutor, forExpiry?: boolean):
+    Promise<(BookingRecord & { lockedAtMs?: number }) | null>;
   findOrderByIdentifier(code: string): Promise<BookingRecord | null>;
   cancelOrder(id: string, executor: DbExecutor): Promise<void>;
   refundTickets(input: RefundTicketsInput, executor: DbExecutor): Promise<void>;

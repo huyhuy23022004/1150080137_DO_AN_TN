@@ -1,6 +1,14 @@
-import mysql, { type Pool } from 'mysql2/promise';
+import mysql, { type Pool, type SslOptions } from 'mysql2/promise';
 import { logger } from './logger';
 import { config } from './env';
+import { verifiedTlsOptions } from './connection-tls';
+
+export const mysqlSslOptions: SslOptions | undefined = config.db.ssl
+  ? {
+      ...verifiedTlsOptions(config.db.host, 'DB_HOST', config.db.caFile, 'DB_SSL_CA_FILE'),
+      verifyIdentity: true,
+    }
+  : undefined;
 
 export const pool: Pool = mysql.createPool({
   host: config.db.host,
@@ -21,7 +29,7 @@ export const pool: Pool = mysql.createPool({
   multipleStatements: false,
   enableKeepAlive: true,
   connectTimeout: 10_000,
-  ssl: config.db.ssl ? { rejectUnauthorized: false } : undefined,
+  ssl: mysqlSslOptions,
 });
 
 pool.pool.on('connection', (connection) => {

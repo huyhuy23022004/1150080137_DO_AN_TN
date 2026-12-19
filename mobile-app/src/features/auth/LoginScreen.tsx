@@ -51,7 +51,7 @@ export function LoginScreen() {
 
   return (
     <Screen scroll keyboardAvoiding style={styles.screen} contentContainerStyle={styles.content}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <View style={styles.topRow}>
         <Pressable
           accessibilityRole="button"
@@ -60,11 +60,11 @@ export function LoginScreen() {
           onPress={() => navigation.goBack()}
           style={styles.backButton}
         >
-          <Ionicons name="chevron-back" size={24} color={colors.white} />
+          <Ionicons name="chevron-back" size={24} color={colors.brand} />
         </Pressable>
       </View>
 
-      <BrandMark subtitle="Đăng nhập để tiếp tục hành trình" light />
+      <BrandMark subtitle="Đăng nhập để tiếp tục hành trình" />
 
       <View style={styles.card}>
         <View style={styles.heading}>
@@ -91,37 +91,36 @@ export function LoginScreen() {
           testID="login-phone"
         />
 
-        <View>
-          <TextField
-            label="Mật khẩu"
-            placeholder="Nhập mật khẩu"
-            value={password}
-            onChangeText={(value) => {
-              setPassword(value);
-              setErrors((current) => ({ ...current, mat_khau: undefined }));
-              dispatch(clearAuthError());
-            }}
-            secureTextEntry={!showPassword}
-            autoCapitalize="none"
-            autoComplete="password"
-            textContentType="password"
-            error={passwordError}
-            testID="login-password"
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-            hitSlop={10}
-            onPress={() => setShowPassword((value) => !value)}
-            style={styles.eyeButton}
-          >
-            <Ionicons
-              name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-              size={20}
-              color={colors.muted}
-            />
-          </Pressable>
-        </View>
+        <TextField
+          label="Mật khẩu"
+          placeholder="Nhập mật khẩu"
+          value={password}
+          onChangeText={(value) => {
+            setPassword(value);
+            setErrors((current) => ({ ...current, mat_khau: undefined }));
+            dispatch(clearAuthError());
+          }}
+          secureTextEntry={!showPassword}
+          autoCapitalize="none"
+          autoComplete="password"
+          textContentType="password"
+          error={passwordError}
+          testID="login-password"
+          trailing={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              onPress={() => setShowPassword((value) => !value)}
+              style={styles.eyeButton}
+            >
+              <Ionicons
+                name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                size={20}
+                color={colors.muted}
+              />
+            </Pressable>
+          }
+        />
 
         <Button
           title="Đăng nhập"
@@ -147,6 +146,7 @@ export function LoginScreen() {
           <Text style={styles.registerText}>Chưa có tài khoản?</Text>
           <Pressable
             accessibilityRole="button"
+            style={styles.forgotButton}
             onPress={() => {
               dispatch(clearAuthError());
               navigation.navigate('Register');
@@ -157,31 +157,27 @@ export function LoginScreen() {
         </View>
       </View>
 
-      <Text style={styles.demoHint}>
-        Tài khoản tài xế mẫu có trong tài liệu backend. Bạn cũng có thể tạo tài khoản khách hàng
-        mới.
-      </Text>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
-    backgroundColor: colors.brand,
+    backgroundColor: colors.background,
   },
   content: {
     paddingBottom: spacing.xxl,
-    gap: spacing.xl,
+    gap: spacing.lg,
   },
   topRow: {
     minHeight: 36,
     justifyContent: 'center',
   },
   backButton: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -205,22 +201,25 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   eyeButton: {
-    position: 'absolute',
-    right: spacing.md,
-    top: 38,
-    padding: spacing.xs,
+    width: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   forgotButton: {
+    minHeight: 48,
+    justifyContent: 'center',
     alignSelf: 'center',
     paddingVertical: spacing.xs,
   },
   forgotLink: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.brand,
   },
   registerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
     gap: spacing.xs,
@@ -230,14 +229,9 @@ const styles = StyleSheet.create({
     color: colors.muted,
   },
   registerLink: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.brand,
   },
-  demoHint: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.76)',
-    textAlign: 'center',
-    lineHeight: 18,
-  },
 });
+

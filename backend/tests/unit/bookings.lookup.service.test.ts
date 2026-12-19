@@ -9,6 +9,10 @@ import type {
 } from '../../src/modules/bookings/bookings.types';
 import type { SeatLockService } from '../../src/modules/seat-locks/seat-locks.service';
 
+vi.mock('../../src/db/transaction', () => ({
+  withTransaction: async <T>(work: (connection: object) => Promise<T>): Promise<T> => work({}),
+}));
+
 const NOW = new Date('2026-10-21T08:00:00.000Z');
 
 const ADMIN_ACTOR: BookingActor = {
@@ -94,7 +98,8 @@ function createHarness() {
     list: vi.fn(async () => ({ items: [] as BookingListRecord[], total: 0 })),
     findOrderById: vi.fn(async () => buildOrder()),
     findOrderByIdentifier: vi.fn(async () => null as BookingRecord | null),
-    lockOrder: vi.fn(async () => buildOrder()),
+    databaseTime: vi.fn(async () => NOW.getTime()),
+    lockOrder: vi.fn(async () => ({ ...buildOrder(), lockedAtMs: NOW.getTime() })),
     cancelOrder: vi.fn(async () => undefined),
   } as unknown as BookingRepositoryPort;
 
