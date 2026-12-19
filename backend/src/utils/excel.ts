@@ -128,6 +128,17 @@ export function autoFitColumns(worksheet: ExcelJS.Worksheet): void {
   });
 }
 
+export function setColumnWidths(
+  worksheet: ExcelJS.Worksheet,
+  widths: Array<number | undefined>,
+): void {
+  widths.forEach((width, index) => {
+    if (width !== undefined) {
+      worksheet.getColumn(index + 1).width = width;
+    }
+  });
+}
+
 export async function workbookToBuffer(workbook: ExcelJS.Workbook): Promise<Buffer> {
   const buffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(buffer);

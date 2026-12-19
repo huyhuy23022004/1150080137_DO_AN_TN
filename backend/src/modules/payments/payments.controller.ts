@@ -89,7 +89,7 @@ export function createPaymentController(service: PaymentService): PaymentControl
     }),
 
     vnpayReturn: asyncHandler(async (req, res) => {
-      const result = await service.processVnpayCallback(req.query as Record<string, unknown>);
+      const result = await service.processVnpayCallback(req.query as Record<string, unknown>, 'return');
       const wantsHtml = prefersHtml(req);
 
       const error = toReturnError(result);
@@ -121,7 +121,7 @@ export function createPaymentController(service: PaymentService): PaymentControl
 
     vnpayIpn: async (req, res) => {
       try {
-        const result = await service.processVnpayCallback(req.query as Record<string, unknown>);
+        const result = await service.processVnpayCallback(req.query as Record<string, unknown>, 'ipn');
 
         res.status(HTTP_STATUS.OK).json({
           RspCode: result.rsp_code,

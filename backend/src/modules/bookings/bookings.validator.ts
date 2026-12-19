@@ -35,6 +35,17 @@ export const createBookingValidators: ValidationChain[] = [
     .matches(/^[A-Za-z0-9_-]{8,50}$/)
     .withMessage('owner_ref không hợp lệ'),
   seatListValidator,
+  body('hold_ids')
+    .optional()
+    .isObject()
+    .bail()
+    .custom((ids: Record<string, unknown>, { req }) =>
+      Object.entries(ids).every(([seat, id]) =>
+        Array.isArray(req.body.danh_sach_ghe) && req.body.danh_sach_ghe.includes(seat) &&
+        typeof id === 'string' && /^[A-Za-z0-9_-]{12}$/.test(id),
+      ),
+    )
+    .withMessage('Mã lượt giữ ghế không hợp lệ'),
   body('ma_diem_don').isInt({ min: 1 }).withMessage('Điểm đón không hợp lệ').toInt(),
   body('ma_diem_tra').isInt({ min: 1 }).withMessage('Điểm trả không hợp lệ').toInt(),
   body('ho_ten_khach')

@@ -8,10 +8,19 @@ type OrderSource =
       so_ve_hieu_luc?: number;
     });
 
-export function OrderStatusTags({ order }: { order: OrderSource }) {
+export function OrderStatusTags({
+  order,
+  kind,
+}: {
+  order: OrderSource;
+  kind?: 'order' | 'payment';
+}) {
+  const tags = orderDisplayTags(order).filter((tag) => !kind || tag.key === kind);
+  if (!tags.length) return <span className="table-subtext">—</span>;
+
   return (
     <Space direction="vertical" size={4}>
-      {orderDisplayTags(order).map((tag) => (
+      {tags.map((tag) => (
         <Tag key={tag.key} color={tag.color}>
           {tag.label}
         </Tag>
@@ -20,14 +29,8 @@ export function OrderStatusTags({ order }: { order: OrderSource }) {
   );
 }
 
-export function OrderPaymentTag({
-  order,
-  fallbackStatus,
-}: {
-  order: OrderSource;
-  fallbackStatus: PaymentStatus | null;
-}) {
-  const tag: OrderDisplayTag | null = orderPaymentTag(order, fallbackStatus);
+export function OrderPaymentTag({ fallbackStatus }: { fallbackStatus: PaymentStatus | null }) {
+  const tag: OrderDisplayTag | null = orderPaymentTag(fallbackStatus);
 
   return tag ? <Tag color={tag.color}>{tag.label}</Tag> : null;
 }

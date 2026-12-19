@@ -3,6 +3,7 @@ import {
   CalculatorOutlined,
   DownloadOutlined,
   EditOutlined,
+  FilePdfOutlined,
   PlusOutlined,
 } from '@ant-design/icons';
 import {
@@ -29,6 +30,7 @@ import { payrollApi } from '@/api/endpoints/payroll';
 import { getApiErrorMessage } from '@/api/http';
 import { PageHeader } from '@/components/common/PageHeader';
 import { QueryErrorAlert } from '@/components/common/QueryErrorAlert';
+import { useAuthStore } from '@/features/auth/auth.store';
 import { downloadBlob } from '@/lib/download';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { getRoleLabel, ROLES, type RoleName } from '@/lib/roles';
@@ -96,18 +98,30 @@ interface AdjustmentFormValues {
 
 export function PayrollPage() {
   const { message, modal } = App.useApp();
+  const user = useAuthStore((state) => state.user);
+  const isBranchManager = user?.ten_vai_tro === ROLES.QUAN_LY_CHI_NHANH;
   const [tab, setTab] = useState('shifts');
   const [month, setMonth] = useState(dayjs().month() + 1);
   const [year, setYear] = useState(dayjs().year());
   const [roleId, setRoleId] = useState<number | undefined>();
   const [shiftOpen, setShiftOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [pdfExporting, setPdfExporting] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
   const [adjustingSalary, setAdjustingSalary] = useState<SalaryRecord | null>(null);
   const [form] = Form.useForm<ShiftFormValues>();
   const [configForm] = Form.useForm<ConfigFormValues>();
   const [adjustForm] = Form.useForm<AdjustmentFormValues>();
   const configScope = Form.useWatch('scope', configForm);
+  const defaultConfigScope: ConfigFormValues['scope'] = isBranchManager ? 'USER' : 'ROLE';
+  const effectiveConfigScope = isBranchManager ? 'USER' : configScope;
+  const configScopeOptions: Array<{ value: ConfigFormValues['scope']; label: string }> =
+    isBranchManager
+      ? [{ value: 'USER', label: 'Theo nhân sự' }]
+      : [
+          { value: 'ROLE', label: 'Theo vai trò' },
+          { value: 'USER', label: 'Theo nhân sự' },
+        ];
   const filters = { thang: month, nam: year, ...(roleId ? { ma_vai_tro: roleId } : {}) };
   const shiftsQuery = useShifts(filters);
   const salariesQuery = useSalaries(filters);
@@ -180,11 +194,24 @@ export function PayrollPage() {
     }
   }
 
+  async function handleExportPdf(): Promise<void> {
+    setPdfExporting(true);
+    try {
+      const file = await payrollApi.exportPdf(filters);
+      downloadBlob(file.blob, file.filename);
+      message.success('Đã xuất bảng lương PDF');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Xuất PDF thất bại');
+    } finally {
+      setPdfExporting(false);
+    }
+  }
+
   async function handleCreateConfig(): Promise<void> {
     try {
       const values = await configForm.validateFields();
       const input = buildPayrollConfigInput({
-        scope: values.scope,
+        scope: isBranchManager ? 'USER' : values.scope,
         ma_vai_tro: values.ma_vai_tro,
         ma_nguoi_dung: values.ma_nguoi_dung,
         luong_co_ban: values.luong_co_ban,
@@ -323,7 +350,7 @@ export function PayrollPage() {
       render: (_value, record) => (
         <div>
           <div style={{ fontWeight: 500 }}>{record.ho_va_ten}</div>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 15 }}>
             {getRoleLabel(record.ten_vai_tro)}
           </Typography.Text>
         </div>
@@ -508,7 +535,14 @@ export function PayrollPage() {
                   loading={exporting}
                   onClick={() => void handleExportExcel()}
                 >
-                  Xuất Bảng lương Excel
+                  Xuất bảng lương Excel
+                </Button>
+                <Button
+                  icon={<FilePdfOutlined />}
+                  loading={pdfExporting}
+                  onClick={() => void handleExportPdf()}
+                >
+                  Xuất PDF
                 </Button>
                 <Button
                   type="primary"
@@ -524,8 +558,9 @@ export function PayrollPage() {
                 type="primary"
                 icon={<PlusOutlined />}
                 onClick={() => {
+                  configForm.resetFields();
                   configForm.setFieldsValue({
-                    scope: 'ROLE',
+                    scope: defaultConfigScope,
                     luong_co_ban: 0,
                     tien_luong_gio: 35000,
                     phu_cap_chuyen: 150000,
@@ -727,14 +762,9 @@ export function PayrollPage() {
             label="Phạm vi áp dụng"
             rules={[{ required: true, message: 'Chọn phạm vi' }]}
           >
-            <Select
-              options={[
-                { value: 'ROLE', label: 'Theo vai trò' },
-                { value: 'USER', label: 'Theo nhân sự' },
-              ]}
-            />
+            <Select aria-label="Phạm vi áp dụng" options={configScopeOptions} />
           </Form.Item>
-          {configScope === 'USER' ? (
+          {effectiveConfigScope === 'USER' ? (
             <Form.Item
               name="ma_nguoi_dung"
               label="Nhân sự"
@@ -845,3 +875,4 @@ export function PayrollPage() {
     </Space>
   );
 }
+

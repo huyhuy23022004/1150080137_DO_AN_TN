@@ -63,10 +63,7 @@ export function orderDisplayTags(order: OrderStatusSource): OrderDisplayTag[] {
   const refundState = resolveRefundState(order);
 
   if (refundState === 'FULL') {
-    return [
-      { key: 'order', label: 'Đã hoàn tiền', color: 'purple' },
-      { key: 'payment', label: 'Đã hoàn tiền', color: 'purple' },
-    ];
+    return [{ key: 'order', label: 'Đã hoàn tiền', color: 'purple' }];
   }
 
   if (refundState === 'PARTIAL') {
@@ -97,17 +94,8 @@ export function orderDisplayTags(order: OrderStatusSource): OrderDisplayTag[] {
 }
 
 export function orderPaymentTag(
-  order: OrderStatusSource,
   fallbackStatus: PaymentStatus | null = null,
 ): OrderDisplayTag | null {
-  const refundState = resolveRefundState(order);
-  if (refundState === 'FULL') {
-    return { key: 'payment', label: 'Đã hoàn tiền', color: 'purple' };
-  }
-  if (refundState === 'PARTIAL') {
-    return { key: 'payment', label: 'Hoàn một phần', color: 'gold' };
-  }
-
   return fallbackStatus
     ? {
         key: 'payment',

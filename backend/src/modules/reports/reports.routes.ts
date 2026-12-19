@@ -22,6 +22,7 @@ export function createReportsRouter(
 
   router.use(authenticate, requireRoles(...REPORT_ROLES));
   router.get('/export-excel', ...validate(reportExportValidators), controller.exportExcel);
+  router.get('/export-pdf', ...validate(reportExportValidators), controller.exportPdf);
 
   return router;
 }

@@ -5,12 +5,13 @@ export const colors = {
   brandSoft: '#FFF1E8',
   accent: '#F26522',
   accentSoft: '#FFF1E8',
-  background: '#F7F8FA',
+  background: '#F5F7FA',
   surface: '#FFFFFF',
   surfaceMuted: '#F2F4F7',
-  text: '#101828',
+  text: '#142B43',
   muted: '#475467',
-  border: '#E4E7EC',
+  border: '#DCE3EC',
+  infoSoft: '#EDF3FB',
   danger: '#B42318',
   dangerSoft: '#FEE4E2',
   success: '#067647',
@@ -33,6 +34,13 @@ export const spacing = {
 export const radius = {
   sm: 8,
   md: 12,
-  lg: 18,
+  lg: 16,
   pill: 999,
+} as const;
+
+export const typography = {
+  title: { fontSize: 22, fontWeight: '800', color: colors.text },
+  body: { fontSize: 16, color: colors.text },
+  caption: { fontSize: 14, color: colors.muted },
+  amount: { fontSize: 22, fontWeight: '800', color: colors.brand, fontVariant: 'tabular-nums' },
 } as const;

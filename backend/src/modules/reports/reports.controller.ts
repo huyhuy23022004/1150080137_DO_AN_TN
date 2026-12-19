@@ -1,12 +1,15 @@
 import type { Request, RequestHandler } from 'express';
 import { asyncHandler } from '../../common/async-handler';
 import { XLSX_CONTENT_TYPE } from '../../utils/excel';
+import { PDF_CONTENT_TYPE } from '../../utils/pdf';
 import type { StatisticsActor, StatisticsQuery } from '../statistics/statistics.types';
 import type { StatisticsService } from '../statistics/statistics.service';
 import { buildRevenueWorkbook } from './reports.excel';
+import { buildRevenuePdf } from './reports.pdf';
 
 export interface ReportsController {
   exportExcel: RequestHandler;
+  exportPdf: RequestHandler;
 }
 
 function toActor(req: Request): StatisticsActor {
@@ -59,6 +62,24 @@ export function createReportsController(service: StatisticsService): ReportsCont
       const filename = `Bao_cao_thong_ke_Mikey_${periodLabel(req)}.xlsx`;
 
       res.setHeader('Content-Type', XLSX_CONTENT_TYPE);
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+      res.send(buffer);
+    }),
+
+    exportPdf: asyncHandler(async (req, res) => {
+      const actor = toActor(req);
+      const query = parseReportQuery(req);
+      const [revenue, finance, byRoute, byBranch] = await Promise.all([
+        service.getRevenue(actor, query),
+        service.getFinance(actor, query),
+        service.getRevenueByRoute(actor, query),
+        service.getRevenueByBranch(actor, query),
+      ]);
+      const buffer = await buildRevenuePdf(revenue, finance, byRoute, byBranch);
+      const filename = `Bao_cao_thong_ke_Mikey_${periodLabel(req)}.pdf`;
+
+      res.setHeader('Content-Type', PDF_CONTENT_TYPE);
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
       res.send(buffer);

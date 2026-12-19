@@ -2,6 +2,7 @@ import { LockOutlined, PhoneOutlined } from '@ant-design/icons';
 import { App, Button, Card, Form, Input, Typography } from 'antd';
 import { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { sessionSignal } from '@/api/session';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { getLandingPath } from '@/lib/roles';
 import type { LoginInput } from '@/types/auth';
@@ -29,43 +30,32 @@ export function LoginPage() {
   }
 
   async function handleSubmit(values: LoginInput): Promise<void> {
+    const session = sessionSignal();
     setSubmitting(true);
 
     try {
+      // Sau khi đổi phiên, cây mới điều hướng bằng Navigate ở trên.
       await login(values);
-      const currentUser = useAuthStore.getState().user;
-      message.success('Đăng nhập thành công');
-
-      if (currentUser) {
-        navigate(redirectPath ?? getLandingPath(currentUser.ten_vai_tro), { replace: true });
-      }
     } catch (error) {
+      if (session.aborted) return;
       message.error(
         error instanceof Error ? error.message : 'Đăng nhập thất bại, vui lòng thử lại',
       );
     } finally {
-      setSubmitting(false);
+      if (!session.aborted) setSubmitting(false);
     }
   }
 
   return (
     <div className="login-page">
       <Card className="login-card" styles={{ body: { padding: 32 } }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
-          <span className="brand-mark" style={{ width: 48, height: 48, fontSize: 24 }}>
-            M
-          </span>
-          <div>
-            <Typography.Title level={4} style={{ margin: 0 }}>
-              Mikey Bus Admin
-            </Typography.Title>
-            <Typography.Text type="secondary">Hệ thống quản trị vận tải</Typography.Text>
-          </div>
+        <div className="login-brand">
+          <span className="brand-mark" aria-hidden="true">M</span>
+          <strong>Mikey Bus Admin</strong>
         </div>
 
-        <Typography.Paragraph type="secondary">
-          Đăng nhập bằng tài khoản quản trị, điều hành hoặc phòng vé.
-        </Typography.Paragraph>
+        <Typography.Title level={2}>Đăng nhập</Typography.Title>
+        <Typography.Paragraph type="secondary">Dùng tài khoản nhân sự của bạn.</Typography.Paragraph>
 
         <Form<LoginInput> layout="vertical" onFinish={handleSubmit} requiredMark={false}>
           <Form.Item
@@ -107,13 +97,8 @@ export function LoginPage() {
           </Form.Item>
         </Form>
 
-        <Typography.Text
-          type="secondary"
-          style={{ display: 'block', textAlign: 'center', fontSize: 12 }}
-        >
-          Phiên đăng nhập được bảo vệ bằng refresh token HttpOnly.
-        </Typography.Text>
       </Card>
     </div>
   );
 }
+

@@ -226,13 +226,13 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   title: {
-    fontSize: 21,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
   },
   subtitle: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
   },
   card: {
@@ -250,3 +250,4 @@ const styles = StyleSheet.create({
     padding: spacing.xs,
   },
 });
+

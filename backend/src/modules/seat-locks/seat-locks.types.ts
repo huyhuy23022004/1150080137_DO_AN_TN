@@ -1,3 +1,4 @@
+import type { DbExecutor } from '../../db/types';
 import type { SeatRecord } from '../vehicle-types/vehicle-types.types';
 
 export interface SeatLockTripRecord {
@@ -9,9 +10,11 @@ export interface SeatLockTripRecord {
 }
 
 export interface SeatCatalogPort {
-  findById(id: number): Promise<SeatLockTripRecord | null>;
-  findSeatLayout(vehicleTypeId: number): Promise<SeatRecord[]>;
-  findBookedSeatCodes(tripId: number): Promise<Set<string>>;
+  withSeatLayoutLock<T>(
+    tripId: number, work: (trip: SeatLockTripRecord | null, executor?: DbExecutor) => Promise<T>,
+  ): Promise<T>;
+  findSeatLayout(vehicleTypeId: number, executor?: DbExecutor): Promise<SeatRecord[]>;
+  findBookedSeatCodes(tripId: number, executor?: DbExecutor): Promise<Set<string>>;
 }
 
 export interface SeatLockMirrorEntry {
@@ -23,23 +26,28 @@ export interface SeatLockMirrorEntry {
 
 export interface SeatLockMirrorPort {
   findActiveSeatCodes(tripId: number): Promise<Set<string>>;
-  findActiveEntries(tripId: number): Promise<SeatLockMirrorEntry[]>;
+  findActiveEntries(tripId: number, executor?: DbExecutor): Promise<SeatLockMirrorEntry[]>;
   findExpiredEntries(limit?: number): Promise<SeatLockMirrorEntry[]>;
-  upsertMany(entries: SeatLockMirrorEntry[]): Promise<void>;
-  deleteMany(tripId: number, seatCodes: string[]): Promise<void>;
-  deleteExpired(): Promise<number>;
+  upsertMany(entries: SeatLockMirrorEntry[], executor?: DbExecutor): Promise<void>;
+  extendMany(entries: SeatLockMirrorEntry[], executor?: DbExecutor): Promise<void>;
+  deleteMany(tripId: number, seatCodes: string[], lockRef: string): Promise<void>;
+  deleteExpired(entry: SeatLockMirrorEntry): Promise<number>;
 }
 
 export interface AcquireResult {
   ok: true;
+  addedSeats: string[];
+  remainingMs: number;
 }
 
 export interface AcquireConflict {
   ok: false;
-  conflictKey: string;
+  conflictSeat: string;
 }
 
-export type SeatAcquireResult = AcquireResult | AcquireConflict;
+export type SeatAcquireResult = AcquireResult | AcquireConflict | { ok: false; limitExceeded: true };
+
+export type AcquireOptions = { maxSeats: number } | { restore: true };
 
 export interface TripSeatLock {
   ky_hieu_ghe: string;
@@ -48,17 +56,17 @@ export interface TripSeatLock {
 }
 
 export interface SeatLockStorePort {
-  acquire(keys: string[], ownerRef: string, ttlMs: number): Promise<SeatAcquireResult>;
-  release(keys: string[], ownerRef: string): Promise<number>;
-  extend(keys: string[], ownerRef: string, ttlMs: number): Promise<boolean>;
-  verifyAndExtend(keys: string[], ownerRef: string, ttlMs: number): Promise<boolean>;
+  acquire(
+    tripId: number, seats: string[], lockRef: string, ttlMs: number, options: AcquireOptions,
+  ): Promise<SeatAcquireResult>;
+  release(tripId: number, seats: string[], ownerRef: string, lockRefs: string[]): Promise<string[]>;
+  cleanupExpired(tripId: number, seat: string, lockRef: string): Promise<boolean>;
+  extend(keys: string[], lockRefs: string[], ttlMs: number): Promise<boolean>;
+  findInvalidBookingLocks(keys: string[], refs: string[], minimumTtlMs: number): Promise<number[]>;
   getOwners(keys: string[]): Promise<Array<string | null>>;
-  getTripLocks(tripId: number): Promise<TripSeatLock[]>;
-  addToSession(ownerRef: string, members: string[], ttlSeconds: number): Promise<void>;
-  removeFromSession(ownerRef: string, members: string[]): Promise<void>;
+  getTripLocks(tripId: number, seatCodes?: string[]): Promise<TripSeatLock[]>;
   getSessionMembers(ownerRef: string): Promise<string[]>;
   saveMeta(ownerRef: string, meta: string, ttlSeconds: number): Promise<void>;
-  resetExtension(ownerRef: string, tripId: number, ttlSeconds: number): Promise<void>;
   getExtensionCount(ownerRef: string, tripId: number): Promise<number>;
   tryIncrementExtension(
     ownerRef: string,
@@ -69,7 +77,13 @@ export interface SeatLockStorePort {
   clearExtension(ownerRef: string, tripId: number): Promise<void>;
 }
 
+export interface ReleasedSeatResult {
+  danh_sach_ghe: string[];
+  hold_ids?: Record<string, string>;
+}
+
 export interface HeldSeatResult {
+  hold_id?: string;
   ma_chuyen: number;
   danh_sach_ghe: string[];
   owner_ref: string;
@@ -81,6 +95,7 @@ export interface HeldSeatResult {
 }
 
 export interface HoldSeatRequest {
+  hold_id?: string;
   ma_chuyen: number;
   danh_sach_ghe: string[];
   owner_ref: string;
@@ -94,6 +109,7 @@ export interface ExtendSeatRequest {
 }
 
 export interface ReleaseSeatRequest {
+  hold_ids?: Record<string, string>;
   ma_chuyen: number;
   danh_sach_ghe?: string[];
   owner_ref: string;

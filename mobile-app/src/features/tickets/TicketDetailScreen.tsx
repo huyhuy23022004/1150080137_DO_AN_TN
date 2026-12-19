@@ -184,7 +184,7 @@ export function TicketDetailScreen({ route, navigation }: Props) {
   };
 
   return (
-    <Screen scroll contentContainerStyle={styles.content}>
+    <Screen scroll edges={['left', 'right', 'bottom']} contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <View style={styles.heroTop}>
           <View>
@@ -343,31 +343,34 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
   },
   hero: {
-    backgroundColor: colors.brand,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
     borderRadius: radius.lg,
-    padding: spacing.xl,
+    padding: spacing.lg,
     gap: spacing.sm,
   },
   heroTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: spacing.md,
   },
   heroLabel: {
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 11,
+    color: colors.muted,
+    fontSize: 14,
     fontWeight: '600',
   },
   ticketCode: {
-    color: colors.white,
-    fontSize: 24,
+    color: colors.text,
+    fontSize: 22,
     fontWeight: '800',
     letterSpacing: 1,
     marginTop: 2,
   },
   seatBadge: {
-    backgroundColor: colors.accent,
+    backgroundColor: colors.brandSoft,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
@@ -375,23 +378,25 @@ const styles = StyleSheet.create({
   },
   seatLabel: {
     color: colors.brandDark,
-    fontSize: 10,
+    fontSize: 14,
     fontWeight: '700',
   },
   seatCode: {
     color: colors.brandDark,
-    fontSize: 18,
+    fontSize: 24,
     fontWeight: '800',
   },
   route: {
-    color: colors.white,
-    fontSize: 17,
+    color: colors.text,
+    fontSize: 18,
     fontWeight: '800',
     marginTop: spacing.sm,
   },
   heroMeta: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 13,
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   statusPill: {
     alignSelf: 'flex-start',
@@ -414,7 +419,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.dangerSoft,
   },
   statusText: {
-    fontSize: 11,
+    flexShrink: 1,
+    fontSize: 14,
     fontWeight: '800',
     color: colors.warning,
   },
@@ -437,12 +443,12 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   qrTitle: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
   },
   qrHint: {
-    fontSize: 12,
+    fontSize: 15,
     color: colors.muted,
     textAlign: 'center',
   },
@@ -460,8 +466,8 @@ const styles = StyleSheet.create({
     height: 220,
   },
   qrPlaceholder: {
-    width: 220,
-    height: 220,
+    width: '100%',
+    minHeight: 220,
     marginTop: spacing.sm,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
@@ -471,13 +477,13 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
   qrPlaceholderText: {
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
     textAlign: 'center',
   },
   qrTicketLine: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.text,
     textAlign: 'center',
@@ -492,7 +498,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
   },
@@ -506,18 +512,19 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   infoLabel: {
-    fontSize: 11,
+    fontSize: 14,
     color: colors.muted,
   },
   infoValue: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '600',
     color: colors.text,
   },
   footerNote: {
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
     textAlign: 'center',
   },
 });
+

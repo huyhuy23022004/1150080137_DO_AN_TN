@@ -1,10 +1,32 @@
 import Redis, { type RedisOptions } from 'ioredis';
 import { logger } from './logger';
 import { config } from './env';
+import { verifiedTlsOptions } from './connection-tls';
+
+function parseRedisUrl(value: string | null): URL | undefined {
+  if (!value) return undefined;
+
+  const hasScheme = /^rediss?:\/\//i.test(value);
+  const shorthand = !hasScheme && !value.startsWith('//');
+  let url: URL;
+  try {
+    // Match the host parsing used by ioredis for explicit and shorthand URLs.
+    url = new URL(hasScheme ? value : shorthand ? `redis://${value}` : `redis:${value}`);
+  } catch {
+    throw new Error('REDIS_URL is invalid');
+  }
+  // ioredis also accepts port-only shorthand and treats a bare path as a Unix socket.
+  const usesAlternateDestination = url.searchParams.has('path') ||
+    (shorthand && (Number.isInteger(Number.parseFloat(value)) || url.pathname.length > 1));
+  if (url.searchParams.has('tls') || (config.redis.tls && usesAlternateDestination)) {
+    throw new Error('Configure Redis TLS with REDIS_TLS or rediss://, using a TCP destination');
+  }
+  return url;
+}
 
 function buildRedisOptions(): RedisOptions {
-  const tls = config.redis.tls ? { rejectUnauthorized: false } : undefined;
-
+  const url = parseRedisUrl(config.redis.url);
+  const servername = url ? url.hostname : config.redis.host;
   const baseOptions: RedisOptions = {
     lazyConnect: true,
     enableOfflineQueue: false,
@@ -19,10 +41,21 @@ function buildRedisOptions(): RedisOptions {
 
       return Math.min(times * 200, 3_000);
     },
-    ...(tls ? { tls } : {}),
   };
 
-  if (config.redis.url) {
+  if (config.redis.tls) {
+    baseOptions.tls = {
+      ...verifiedTlsOptions(
+        servername,
+        url ? 'REDIS_URL' : 'REDIS_HOST',
+        config.redis.caFile,
+        'REDIS_TLS_CA_FILE',
+      ),
+      servername,
+    };
+  }
+
+  if (url) {
     return baseOptions;
   }
 

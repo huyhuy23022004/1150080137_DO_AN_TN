@@ -1,6 +1,7 @@
 import type { PoolConnection } from 'mysql2/promise';
 import { HUB_PROVINCE } from '../../common/constants';
 import { isSameProvince } from '../../common/branch-scope';
+import { bookingWindow } from './booking-window';
 import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
 import { HTTP_STATUS } from '../../common/http-status';
@@ -37,6 +38,7 @@ export interface TripServiceScope {
 
 export interface SeatHoldInspector {
   getActiveSeatCodes(tripId: number): Promise<Set<string>>;
+  hasLiveSeatLocks?(tripId: number, seatCodes: string[]): Promise<boolean>;
   getActiveSeatExpirations?(tripId: number): Promise<Map<string, string>>;
 }
 
@@ -366,8 +368,9 @@ export class TripService {
     };
 
     const result = await this.repository.search(filters);
+    const serverTime = Date.now();
     return {
-      items: result.items,
+      items: result.items.map((trip) => ({ ...trip, booking_window: bookingWindow(trip, serverTime) })),
       meta: buildPaginationMeta(result.total, pagination),
     };
   }
@@ -527,9 +530,18 @@ export class TripService {
       );
     }
 
-    let releasedSeats: { ma_chuyen: number; danh_sach_ghe: string[] } | null = null;
+    const { trip } = await this.cancelScheduledTrip(id, reason, scope, actorId);
+    return this.attachStops(trip);
+  }
 
-    const cancelled = await withTransaction(async (connection) => {
+  private async cancelScheduledTrip(
+    id: number,
+    reason: string,
+    scope: TripServiceScope,
+    actorId: string | null,
+  ) {
+    // Only the committed attempt may publish releases, even if the transaction is retried.
+    const { trip, released } = await withTransaction(async (connection) => {
       const existing = await this.repository.lockTripRow(id, connection);
       if (!existing) {
         throw new AppError(
@@ -542,7 +554,7 @@ export class TripService {
       ensureBranchScope(existing, scope);
 
       if (existing.trang_thai === TRIP_STATUS.HUY) {
-        return existing;
+        return { trip: existing, released: null };
       }
 
       if (existing.trang_thai !== TRIP_STATUS.SAP_CHAY) {
@@ -554,23 +566,14 @@ export class TripService {
       }
 
       const result = await this.repository.cancelTrip(id, reason, actorId, connection);
-      releasedSeats = {
-        ma_chuyen: result.ma_chuyen,
-        danh_sach_ghe: result.danh_sach_ghe,
-      };
 
       const updated = await this.repository.findById(id, connection);
       if (!updated) {
         throw new Error('Trip was cancelled but could not be reloaded');
       }
 
-      return updated;
+      return { trip: updated, released: result };
     });
-
-    const released = releasedSeats as {
-      ma_chuyen: number;
-      danh_sach_ghe: string[];
-    } | null;
 
     if (released && released.danh_sach_ghe.length > 0) {
       publishSeatReleased({
@@ -580,7 +583,7 @@ export class TripService {
       });
     }
 
-    return this.attachStops(cancelled);
+    return { trip, changed: released !== null };
   }
 
   public async autoCancelExpiredTrips(limit = 50): Promise<number[]> {
@@ -593,8 +596,10 @@ export class TripService {
         const reason = trip.ma_tai_xe
           ? AUTO_CANCEL_REASON_WITH_DRIVER
           : AUTO_CANCEL_REASON_WITHOUT_DRIVER;
-        await this.cancel(trip.ma_chuyen, reason, { all: true, ma_chi_nhanh: null }, null);
-        cancelled.push(trip.ma_chuyen);
+        const { changed } = await this.cancelScheduledTrip(
+          trip.ma_chuyen, reason, { all: true, ma_chi_nhanh: null }, null,
+        );
+        if (changed) cancelled.push(trip.ma_chuyen);
       } catch (error) {
         logger.error({ err: error, tripId: trip.ma_chuyen }, 'trip_expiry_cancel_failed');
       }
@@ -678,7 +683,7 @@ export class TripService {
   public async getSaleById(id: number, scopeValue?: TripServiceScope): Promise<TripDetailRecord> {
     const trip = await this.getById(id);
     ensureSalesScope(trip, normalizeScope(scopeValue));
-    return trip;
+    return { ...trip, booking_window: bookingWindow(trip) };
   }
 
   public async assertSaleTripScope(id: number, scopeValue?: TripServiceScope): Promise<void> {
@@ -701,11 +706,11 @@ export class TripService {
       throw new AppError(
         HTTP_STATUS.NOT_FOUND,
         ERROR_CODES.TRIP_NOT_FOUND,
-        'Không tìm thấy chuyến xe',
+        'Chuyến xe đã hủy.',
       );
     }
 
-    return trip;
+    return { ...trip, booking_window: bookingWindow(trip) };
   }
 
   public async create(
@@ -824,13 +829,27 @@ export class TripService {
         this.repository.countTickets(id, connection),
         this.repository.findHeldSeatCodes(id, connection),
       ]);
-      const hasCommittedSeats = ticketCount > 0 || heldSeatCodes.size > 0;
       const vehicleChanged = existing.ma_xe !== input.ma_xe;
+      const currentVehicle = vehicleChanged
+        ? await this.repository.lockVehicle(existing.ma_xe, connection)
+        : assignedVehicle;
+      if (!currentVehicle) {
+        throw new AppError(HTTP_STATUS.NOT_FOUND, ERROR_CODES.VEHICLE_NOT_FOUND, 'Không tìm thấy xe');
+      }
       const nonVehicleAssignmentChanged =
         existing.ma_tuyen !== input.ma_tuyen ||
         existing.ma_tai_xe !== driverId ||
         existing.thoi_gian_xuat_ben !== toIsoUtc(times.start) ||
         existing.thoi_gian_den_du_kien !== toIsoUtc(times.end);
+
+      let hasCommittedSeats = ticketCount > 0 || heldSeatCodes.size > 0;
+      const typeChanged = currentVehicle.ma_loai_xe !== assignedVehicle.ma_loai_xe;
+      if (!hasCommittedSeats && (typeChanged || nonVehicleAssignmentChanged) &&
+          this.seatHoldInspector?.hasLiveSeatLocks) {
+        const seats = (await this.repository.findSeatLayout(currentVehicle.ma_loai_xe, connection))
+          .map(seat => seat.ky_hieu_ghe);
+        hasCommittedSeats = await this.seatHoldInspector.hasLiveSeatLocks(id, seats);
+      }
 
       if (hasCommittedSeats && nonVehicleAssignmentChanged) {
         throw new AppError(
@@ -840,11 +859,7 @@ export class TripService {
         );
       }
 
-      if (
-        hasCommittedSeats &&
-        vehicleChanged &&
-        existing.ma_loai_xe !== assignedVehicle.ma_loai_xe
-      ) {
+      if (hasCommittedSeats && typeChanged) {
         throw new AppError(
           HTTP_STATUS.CONFLICT,
           ERROR_CODES.TRIP_IN_USE,
@@ -881,51 +896,62 @@ export class TripService {
   ): Promise<TripDetailRecord> {
     const scope = normalizeScope(scopeValue);
     const status = normalizeTripStatus(statusValue);
-    const existing = await this.getById(id);
-    ensureBranchScope(existing, scope);
+    const trip = await withTransaction(async (connection) => {
+      const existing = await this.repository.lockTripRow(id, connection);
+      if (!existing) {
+        throw new AppError(HTTP_STATUS.NOT_FOUND, ERROR_CODES.TRIP_NOT_FOUND, 'Không tìm thấy chuyến xe');
+      }
+      ensureBranchScope(existing, scope);
 
-    if (existing.trang_thai === status) {
-      return existing;
-    }
+      if (existing.trang_thai === status) {
+        return existing;
+      }
 
-    const allowed = ALLOWED_TRANSITIONS[existing.trang_thai];
-    if (!allowed.includes(status)) {
-      throw new AppError(
-        HTTP_STATUS.CONFLICT,
-        ERROR_CODES.TRIP_INVALID_STATUS_TRANSITION,
-        `Không thể chuyển trạng thái từ ${existing.trang_thai} sang ${status}`,
-      );
-    }
-
-    if (status === TRIP_STATUS.HUY && (await this.repository.countTickets(id)) > 0) {
-      throw new AppError(
-        HTTP_STATUS.CONFLICT,
-        ERROR_CODES.TRIP_IN_USE,
-        'Không thể hủy chuyến đã phát sinh vé',
-      );
-    }
-
-    if (status === TRIP_STATUS.DANG_CHAY) {
-      const vehicle = await this.repository.findVehicleById(existing.ma_xe);
-      if (!vehicle) {
+      const allowed = ALLOWED_TRANSITIONS[existing.trang_thai];
+      if (!allowed.includes(status)) {
         throw new AppError(
           HTTP_STATUS.CONFLICT,
-          ERROR_CODES.VEHICLE_NOT_FOUND,
-          'Không tìm thấy xe được phân công cho chuyến',
+          ERROR_CODES.TRIP_INVALID_STATUS_TRANSITION,
+          `Không thể chuyển trạng thái từ ${existing.trang_thai} sang ${status}`,
         );
       }
 
-      if (vehicle.trang_thai === 'BAO_DUONG') {
+      if (status === TRIP_STATUS.HUY && (await this.repository.countTickets(id, connection)) > 0) {
         throw new AppError(
           HTTP_STATUS.CONFLICT,
-          ERROR_CODES.VEHICLE_NOT_AVAILABLE,
-          `Xe ${vehicle.bien_so_xe} đang bảo dưỡng, không thể bắt đầu chuyến.`,
+          ERROR_CODES.TRIP_IN_USE,
+          'Không thể hủy chuyến đã phát sinh vé',
         );
       }
-    }
 
-    await this.repository.updateStatus(id, status);
-    return this.getById(id);
+      if (status === TRIP_STATUS.DANG_CHAY) {
+        const vehicle = await this.repository.lockVehicle(existing.ma_xe, connection);
+        if (!vehicle) {
+          throw new AppError(
+            HTTP_STATUS.CONFLICT,
+            ERROR_CODES.VEHICLE_NOT_FOUND,
+            'Không tìm thấy xe được phân công cho chuyến',
+          );
+        }
+
+        if (vehicle.trang_thai === 'BAO_DUONG') {
+          throw new AppError(
+            HTTP_STATUS.CONFLICT,
+            ERROR_CODES.VEHICLE_NOT_AVAILABLE,
+            `Xe ${vehicle.bien_so_xe} đang bảo dưỡng, không thể bắt đầu chuyến.`,
+          );
+        }
+      }
+
+      await this.repository.updateStatus(id, status, connection);
+      const updated = await this.repository.findById(id, connection);
+      if (!updated) {
+        throw new Error('Trip status was changed but could not be reloaded');
+      }
+      return updated;
+    });
+
+    return this.attachStops(trip);
   }
 
   public async delete(id: number, scopeValue?: TripServiceScope): Promise<void> {
@@ -1007,6 +1033,7 @@ export class TripService {
 
     return {
       ma_chuyen: trip.ma_chuyen,
+      booking_window: bookingWindow(trip),
       ma_xe: trip.ma_xe,
       bien_so_xe: trip.bien_so_xe,
       ma_loai_xe: trip.ma_loai_xe,

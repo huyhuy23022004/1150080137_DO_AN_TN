@@ -181,7 +181,9 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   hero: {
-    backgroundColor: colors.brand,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: radius.lg,
     padding: spacing.lg,
     flexDirection: 'row',
@@ -189,10 +191,10 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   avatar: {
-    width: 64,
-    height: 64,
+    minWidth: 64,
+    minHeight: 64,
     borderRadius: radius.pill,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.brandSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -206,20 +208,20 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   name: {
-    color: colors.white,
-    fontSize: 21,
+    color: colors.text,
+    fontSize: 22,
     fontWeight: '800',
   },
   rolePill: {
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: colors.infoSoft,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
   },
   roleText: {
-    color: colors.white,
-    fontSize: 12,
+    color: colors.text,
+    fontSize: 16,
     fontWeight: '600',
   },
   section: {
@@ -229,7 +231,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
     marginBottom: spacing.xs,
@@ -252,15 +254,16 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   infoLabel: {
-    fontSize: 12,
+    fontSize: 15,
     color: colors.muted,
   },
   infoValue: {
-    fontSize: 15,
+    fontSize: 16,
     color: colors.text,
     fontWeight: '600',
   },
   actionRow: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
@@ -270,12 +273,12 @@ const styles = StyleSheet.create({
     opacity: 0.65,
   },
   actionLabel: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
   actionDescription: {
-    fontSize: 11,
+    fontSize: 14,
     color: colors.muted,
     marginTop: 1,
   },
@@ -294,8 +297,11 @@ const styles = StyleSheet.create({
     opacity: 0.75,
   },
   logoutText: {
+    flexShrink: 1,
+    textAlign: 'center',
     color: colors.danger,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
   },
 });
+

@@ -61,15 +61,15 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   title: {
-    fontSize: 17,
+    fontSize: 22,
     fontWeight: '700',
     color: colors.text,
     textAlign: 'center',
   },
   muted: {
-    fontSize: 14,
+    fontSize: 16,
     color: colors.muted,
     textAlign: 'center',
-    lineHeight: 21,
+    lineHeight: 22,
   },
 });

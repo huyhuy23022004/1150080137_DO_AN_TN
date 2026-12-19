@@ -1,4 +1,6 @@
 import {
+  DownOutlined,
+  EnvironmentOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -8,6 +10,7 @@ import {
 import { App, Avatar, Button, Dropdown, Layout, Menu, Tag, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { sessionSignal } from '@/api/session';
 import { useAuthStore } from '@/features/auth/auth.store';
 import { getRoleLabel } from '@/lib/roles';
 import { getRouteByPath, getVisibleRoutes } from '@/app/route-meta';
@@ -78,13 +81,14 @@ export function AdminLayout() {
     }
 
     if (key === 'logout') {
-      await logout();
+      void logout();
       message.success('Đã đăng xuất');
       navigate('/login', { replace: true });
       return;
     }
 
     if (key === 'logout-all') {
+      const session = sessionSignal();
       const confirmed = await modal.confirm({
         title: 'Đăng xuất khỏi tất cả thiết bị?',
         content: 'Tất cả phiên đăng nhập hiện tại sẽ bị thu hồi.',
@@ -93,8 +97,8 @@ export function AdminLayout() {
         okButtonProps: { danger: true },
       });
 
-      if (confirmed) {
-        await logoutAll();
+      if (confirmed && !session.aborted) {
+        void logoutAll();
         message.success('Đã đăng xuất khỏi tất cả thiết bị');
         navigate('/login', { replace: true });
       }
@@ -113,17 +117,17 @@ export function AdminLayout() {
         collapsible
         collapsed={collapsed}
         trigger={null}
-        breakpoint="lg"
+        breakpoint="xl"
         collapsedWidth={64}
         width={232}
         onBreakpoint={setCollapsed}
       >
-        <div className="brand-block" style={{ padding: collapsed ? '20px 12px' : '20px 20px' }}>
+        <div className="brand-block" style={{ padding: collapsed ? '16px 12px' : '16px 20px' }}>
           <span className="brand-mark">M</span>
           {!collapsed && (
             <div>
               <p className="brand-title">Mikey Bus</p>
-              <span className="brand-subtitle">Admin Portal</span>
+              <span className="brand-subtitle">Quản trị vận tải</span>
             </div>
           )}
         </div>
@@ -138,7 +142,7 @@ export function AdminLayout() {
       </Sider>
 
       <Layout>
-        <Header className="app-header" style={{ height: 64 }}>
+        <Header className="app-header">
           <div className="header-left">
             <Button
               type="text"
@@ -150,7 +154,7 @@ export function AdminLayout() {
           </div>
 
           <div className="header-right">
-            <Tag color={user.ma_chi_nhanh ? 'orange' : 'blue'} style={{ marginInlineEnd: 0 }}>
+            <Tag className="branch-label" icon={<EnvironmentOutlined />} bordered={false}>
               {branchLabel}
             </Tag>
 
@@ -164,13 +168,14 @@ export function AdminLayout() {
               placement="bottomRight"
               trigger={['click']}
             >
-              <div className="user-trigger">
-                <Avatar style={{ backgroundColor: '#f26522' }}>{avatarText}</Avatar>
-                <div className="user-meta">
+              <button type="button" aria-haspopup="menu" className="user-trigger">
+                <Avatar style={{ backgroundColor: '#fde7da', color: '#98370f' }}>{avatarText}</Avatar>
+                <span className="user-meta">
                   <span className="user-name">{user.ho_va_ten}</span>
                   <span className="user-role">{getRoleLabel(user.ten_vai_tro)}</span>
-                </div>
-              </div>
+                </span>
+                <DownOutlined />
+              </button>
             </Dropdown>
           </div>
         </Header>
@@ -179,7 +184,7 @@ export function AdminLayout() {
           <Outlet />
         </Content>
 
-        <Footer style={{ textAlign: 'center', color: '#475467', fontSize: 12 }}>
+        <Footer style={{ textAlign: 'center', color: '#475467', fontSize: 14 }}>
           Mikey Bus Admin © {new Date().getFullYear()}
         </Footer>
       </Layout>

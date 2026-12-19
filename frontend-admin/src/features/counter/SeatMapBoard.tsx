@@ -1,4 +1,5 @@
-import { Empty, Tag, Typography } from 'antd';
+import { CheckOutlined, ClockCircleOutlined, LockOutlined, StarFilled } from '@ant-design/icons';
+import { Empty, Typography } from 'antd';
 import { useMemo } from 'react';
 import type { CounterSeat, CounterSeatMap } from '@/types/counter';
 
@@ -6,6 +7,7 @@ interface SeatMapBoardProps {
   seatMap: CounterSeatMap | null;
   selected: string[];
   disabled?: boolean;
+  blockNewHolds?: boolean;
   onToggle: (seat: CounterSeat) => void;
 }
 
@@ -36,20 +38,26 @@ function SeatButton({
   return (
     <button
       type="button"
+      aria-pressed={selected}
+      aria-label={seat.ky_hieu_ghe}
       className={[
         'counter-seat',
         seat.loai_cho === 'VIP' ? 'is-vip' : '',
         selected ? 'is-selected' : '',
-        seat.trang_thai === 'DANG_GIU' ? 'is-held' : '',
+        !selected && seat.trang_thai === 'DANG_GIU' ? 'is-held' : '',
         seat.trang_thai === 'DA_DAT' ? 'is-booked' : '',
       ]
         .filter(Boolean)
         .join(' ')}
       disabled={disabled || (unavailable && !selected)}
-      title={`${seat.ky_hieu_ghe} - ${STATUS_LABELS[seat.trang_thai]} - ${seat.loai_cho}`}
+      title={`${seat.ky_hieu_ghe} - ${selected ? 'Đang chọn' : STATUS_LABELS[seat.trang_thai]} - ${seat.loai_cho}`}
       onClick={() => onToggle(seat)}
     >
       {seat.ky_hieu_ghe}
+      {seat.loai_cho === 'VIP' && <StarFilled className="seat-star" />}
+      {selected ? <CheckOutlined /> : seat.trang_thai === 'DANG_GIU' ? (
+        <ClockCircleOutlined />
+      ) : seat.trang_thai === 'DA_DAT' ? <LockOutlined /> : null}
     </button>
   );
 }
@@ -59,12 +67,14 @@ function FloorMap({
   seats,
   selected,
   disabled,
+  blockNewHolds,
   onToggle,
 }: {
   floor: number;
   seats: CounterSeat[];
   selected: Set<string>;
   disabled: boolean;
+  blockNewHolds: boolean;
   onToggle: (seat: CounterSeat) => void;
 }) {
   const rows = useMemo(() => {
@@ -86,9 +96,9 @@ function FloorMap({
     <div className="counter-floor">
       <div className="counter-floor-heading">
         <Typography.Text strong>{FLOOR_LABELS[floor] ?? `Tầng ${floor}`}</Typography.Text>
-        <Tag>{seats.length} ghế</Tag>
+        <span>{seats.length} ghế</span>
       </div>
-      <div className="counter-seat-grid" style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
+      <div className="counter-seat-grid" style={{ gridTemplateColumns: `repeat(${columns}, var(--seat-width))` }}>
         {rows.flatMap((row, rowIndex) =>
           row.map((seat, colIndex) =>
             seat ? (
@@ -96,7 +106,7 @@ function FloorMap({
                 key={seat.ky_hieu_ghe}
                 seat={seat}
                 selected={selected.has(seat.ky_hieu_ghe)}
-                disabled={disabled}
+                disabled={disabled || (blockNewHolds && !selected.has(seat.ky_hieu_ghe))}
                 onToggle={onToggle}
               />
             ) : (
@@ -109,7 +119,7 @@ function FloorMap({
   );
 }
 
-export function SeatMapBoard({ seatMap, selected, disabled, onToggle }: SeatMapBoardProps) {
+export function SeatMapBoard({ seatMap, selected, disabled, blockNewHolds, onToggle }: SeatMapBoardProps) {
   const selectedSet = useMemo(() => new Set(selected), [selected]);
 
   if (!seatMap || seatMap.ghe.length === 0) {
@@ -119,25 +129,30 @@ export function SeatMapBoard({ seatMap, selected, disabled, onToggle }: SeatMapB
   const floors = Array.from(new Set(seatMap.ghe.map((seat) => seat.tang))).sort(
     (left, right) => left - right,
   );
+  const singleColumn = floors.length === 1 && seatMap.ghe.every((seat) => seat.cot === 1);
+  const held = seatMap.ghe.filter(
+    (seat) => seat.trang_thai === 'DANG_GIU' && !selectedSet.has(seat.ky_hieu_ghe),
+  ).length;
+  const booked = seatMap.ghe.filter((seat) => seat.trang_thai === 'DA_DAT').length;
 
   return (
-    <div>
-      <div className="counter-seat-legend">
+    <div className={singleColumn ? 'counter-map is-single' : 'counter-map'}>
+      <div className="counter-seat-legend" aria-label="Trạng thái ghế">
         <span>
-          <i className="counter-legend-dot is-free" /> Trống
+          <i className="counter-legend-dot is-free" /> Trống <b>{seatMap.so_ghe_trong}</b>
         </span>
         <span>
-          <i className="counter-legend-dot is-held" /> Đang giữ
+          <ClockCircleOutlined className="is-held" /> Đang giữ <b>{held}</b>
         </span>
         <span>
-          <i className="counter-legend-dot is-booked" /> Đã bán
+          <LockOutlined className="is-booked" /> Đã bán <b>{booked}</b>
         </span>
         <span>
-          <i className="counter-legend-dot is-selected" /> Đang chọn
+          <CheckOutlined className="is-selected" /> Đang chọn <b>{selected.length}</b>
         </span>
-        <span>
-          <i className="counter-legend-dot is-vip" /> VIP
-        </span>
+        {seatMap.ghe.some((seat) => seat.loai_cho === 'VIP') && (
+          <span><StarFilled className="is-vip" /> VIP</span>
+        )}
       </div>
 
       <div className="counter-floors">
@@ -148,6 +163,7 @@ export function SeatMapBoard({ seatMap, selected, disabled, onToggle }: SeatMapB
             seats={seatMap.ghe.filter((seat) => seat.tang === floor)}
             selected={selectedSet}
             disabled={Boolean(disabled)}
+            blockNewHolds={Boolean(blockNewHolds)}
             onToggle={onToggle}
           />
         ))}

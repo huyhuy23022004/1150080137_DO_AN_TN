@@ -310,7 +310,7 @@ export function MyTicketsScreen() {
                 />
                 <Button
                   title="Hủy đơn"
-                  variant="outline"
+                  variant="danger"
                   disabled={busyOrder === group.ma_don_ve}
                   onPress={() => confirmCancel(group)}
                   style={styles.flexButton}
@@ -334,6 +334,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   filterChip: {
+    minHeight: 48,
+    justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.border,
@@ -346,7 +348,7 @@ const styles = StyleSheet.create({
     borderColor: colors.brand,
   },
   filterText: {
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: '600',
     color: colors.muted,
   },
@@ -363,21 +365,25 @@ const styles = StyleSheet.create({
   },
   orderHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
     alignItems: 'flex-start',
   },
   routeBox: {
-    flex: 1,
+    flexBasis: 150,
+    flexGrow: 1,
     gap: 2,
   },
   routeName: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
   },
   routeMeta: {
-    fontSize: 12,
-    color: colors.muted,
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+    fontVariant: ['tabular-nums'],
   },
   statusPill: {
     borderRadius: radius.pill,
@@ -385,11 +391,13 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   statusText: {
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '800',
   },
   orderInfo: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     alignItems: 'center',
     justifyContent: 'space-between',
     borderTopWidth: 1,
@@ -397,27 +405,29 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
   },
   orderCode: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.muted,
   },
   expiryText: {
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.warning,
     marginTop: -spacing.sm,
   },
   amountBox: {
+    marginLeft: 'auto',
     alignItems: 'flex-end',
     gap: 2,
   },
   amount: {
-    fontSize: 18,
+    fontSize: 22,
+    fontVariant: ['tabular-nums'],
     fontWeight: '800',
     color: colors.brand,
   },
   refundAmount: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.success,
   },
@@ -434,13 +444,13 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   reasonLabel: {
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.warning,
   },
   reasonText: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 16,
+    lineHeight: 22,
     color: colors.text,
   },
   ticketList: {
@@ -455,7 +465,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   ticketRowPaid: {
-    backgroundColor: colors.brandSoft,
+    backgroundColor: colors.infoSoft,
   },
   ticketRowRefunded: {
     backgroundColor: colors.successSoft,
@@ -475,7 +485,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
   seatText: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.text,
   },
@@ -484,12 +494,12 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   ticketName: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
   ticketMeta: {
-    fontSize: 11,
+    fontSize: 14,
     color: colors.muted,
   },
   ticketMetaRefunded: {
@@ -502,12 +512,15 @@ const styles = StyleSheet.create({
   },
   actions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   flexButton: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 126,
   },
   pressed: {
     opacity: 0.78,
   },
 });
+

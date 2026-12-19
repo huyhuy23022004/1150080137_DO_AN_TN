@@ -1,5 +1,7 @@
 ﻿import type { BookingDetail, PaymentMethod } from './booking';
 
+import type { BookingWindow } from './trip';
+
 export type SeatAvailability = 'TRONG' | 'DANG_GIU' | 'DA_DAT';
 
 export interface CounterSeat {
@@ -11,9 +13,11 @@ export interface CounterSeat {
   loai_cho: 'THUONG' | 'VIP';
   trang_thai: SeatAvailability;
   expires_at: string | null;
+  hold_id?: string;
 }
 
 export interface CounterSeatMap {
+  booking_window?: BookingWindow;
   ma_chuyen: number;
   ma_xe: number;
   bien_so_xe: string;
@@ -43,6 +47,7 @@ export interface CreateCounterBookingInput {
   ma_chuyen: number;
   danh_sach_ghe: string[];
   owner_ref: string;
+  hold_ids?: Record<string, string>;
   ma_diem_don: number;
   ma_diem_tra: number;
   ho_ten_khach?: string;
@@ -57,6 +62,7 @@ export interface CreateCounterBookingResult {
 }
 
 export interface HeldSeatResult {
+  hold_id?: string;
   ma_chuyen: number;
   danh_sach_ghe: string[];
   owner_ref: string;
@@ -68,6 +74,7 @@ export interface HeldSeatResult {
 }
 
 export interface SeatHeldEvent {
+  hold_id?: string;
   ma_chuyen: number;
   danh_sach_ghe: string[];
   expires_at: string;
@@ -78,6 +85,7 @@ export interface SeatHeldEvent {
 }
 
 export interface SeatReleasedEvent {
+  hold_ids?: Record<string, string>;
   ma_chuyen: number;
   danh_sach_ghe: string[];
   reason: string;

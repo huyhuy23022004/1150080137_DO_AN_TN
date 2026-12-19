@@ -1,3 +1,4 @@
+import type { DbExecutor } from '../../db/types';
 import type { RoleName } from '../../common/constants';
 
 export type ShiftType = 'SANG' | 'CHIEU' | 'TOI';
@@ -165,6 +166,8 @@ export interface SalaryGenerateResult {
   skipped_locked: number;
 }
 
+export type SaveSalaryResult = 'inserted' | 'updated' | 'unchanged' | 'locked';
+
 export interface PayrollRepositoryPort {
   listUsers(filters: PayrollFilters): Promise<PayrollUser[]>;
   listShifts(filters: PayrollFilters): Promise<ShiftRecord[]>;
@@ -180,11 +183,11 @@ export interface PayrollRepositoryPort {
     input: CreatePayrollConfigInput,
     actorId: string | null,
   ): Promise<PayrollConfigRecord>;
-  findSalaryById(id: string): Promise<SalaryRecord | null>;
+  findSalaryById(id: string, executor?: DbExecutor, lock?: boolean): Promise<SalaryRecord | null>;
   isSalaryPaid(userId: string, thang: number, nam: number): Promise<boolean>;
   listSalaries(filters: PayrollFilters): Promise<SalaryRecord[]>;
-  saveSalary(input: SaveSalaryInput): Promise<void>;
-  updateSalaryPaymentStatus(id: string, status: SalaryPaymentStatus): Promise<void>;
+  saveSalary(input: SaveSalaryInput): Promise<SaveSalaryResult>;
+  updateSalaryPaymentStatus(id: string, status: SalaryPaymentStatus, executor?: DbExecutor): Promise<void>;
   updateSalaryAdjustment(
     id: string,
     input: {
@@ -196,5 +199,6 @@ export interface PayrollRepositoryPort {
       ghi_chu: string | null;
       nguoi_dieu_chinh: string | null;
     },
+    executor?: DbExecutor,
   ): Promise<void>;
 }

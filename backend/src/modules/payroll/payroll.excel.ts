@@ -1,7 +1,7 @@
 import type { SalaryRecord } from './payroll.types';
 import {
-  autoFitColumns,
   createWorkbook,
+  setColumnWidths,
   setupReportSheet,
   styleDataCell,
   styleMoneyCell,
@@ -122,6 +122,6 @@ export async function buildPayrollWorkbook(
     };
   }
 
-  autoFitColumns(worksheet);
+  setColumnWidths(worksheet, [7, 26, 16, 18, 14, 16, 20, 20, 22, 22, 22, 20, 22, 18]);
   return workbookToBuffer(workbook);
 }

@@ -68,9 +68,9 @@ export function createTicketController(service: TicketService): TicketController
     }),
 
     checkIn: asyncHandler(async (req, res) => {
-      const body = req.body as { ma_qr?: unknown; token?: unknown; ma_ve?: unknown };
+      const body = req.body as { ma_qr?: unknown; token?: unknown; ma_ve?: unknown; ma_chuyen?: number };
       const result = await service.checkIn(
-        { ma_qr: body.ma_qr ?? body.token, ma_ve: body.ma_ve },
+        { ma_qr: body.ma_qr ?? body.token, ma_ve: body.ma_ve, ma_chuyen: body.ma_chuyen },
         toActor(req),
       );
 

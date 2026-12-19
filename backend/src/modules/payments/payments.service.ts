@@ -12,25 +12,66 @@ import { publishSeatBooked } from '../../realtime/events';
 import {
   buildVnpayPaymentUrl,
   extractVnpayParams,
+  parseVnpayPayDate,
   verifyVnpaySignature,
   type VnpaySettings,
 } from '../../utils/vnpay';
 import type {
   PaymentActor,
   PaymentOrderRecord,
+  PaymentTransactionRecord,
   PaymentRepositoryPort,
   VnpayCreateUrlResult,
   VnpayProcessResult,
 } from './payments.types';
+import { paymentWindow } from '../bookings/payment-window';
+import type { BookingService } from '../bookings/bookings.service';
+import type { ExpiredBookingOrder } from '../bookings/bookings.types';
 
-export interface PaymentOrderExpiryPort {
-  expireOrderIfOverdue(orderId: string): Promise<boolean>;
+export type PaymentOrderExpiryPort = Pick<BookingService,
+  'checkPaymentWindow' | 'cancelLockedPending' | 'publishExpired'>;
+
+interface CallbackDecision extends VnpayProcessResult {
+  review?: { orderStatus: string; [key: string]: unknown } | undefined;
+  released?: ExpiredBookingOrder | null;
+  mismatch?: { orderId: string; expectedAmount: string; received: string | null };
+}
+
+function gatewayTransactionNo(value: string | undefined): string | null {
+  return value && /^\d{1,15}$/.test(value) && !/^0+$/.test(value) ? value : null;
+}
+
+function paymentReviewReason(
+  params: Record<string, string>,
+  payment: PaymentTransactionRecord,
+  order: PaymentOrderRecord & { lockedAtMs: number },
+  window: ReturnType<typeof paymentWindow>,
+  version: string,
+): string | null {
+  if (!order.danh_sach_ghe.length || !payment.allTicketsActive) return 'inactive_tickets';
+  if (order.lockedAtMs < window.start) return 'before_order';
+  if (!gatewayTransactionNo(params.vnp_TransactionNo)) return 'invalid_transaction_no';
+  if (params.vnp_PayDate !== undefined) {
+    const paidAt = parseVnpayPayDate(params.vnp_PayDate);
+    if (paidAt === null) return 'invalid_pay_date';
+    if (paidAt < window.start) return 'before_order';
+    if (paidAt > order.lockedAtMs) return 'future_pay_date';
+    if (paidAt >= window.end) return 'paid_after_deadline';
+  }
+  if (!window.expired) return null;
+  if (version !== '2.1.0') return 'unverified_version';
+  if (!params.vnp_PayDate) return 'missing_pay_date';
+  if (params.vnp_TransactionStatus !== '00') return 'missing_transaction_status';
+  if (!payment.singleAttempt || payment.trang_thai !== TRANG_THAI_THANH_TOAN.CHO_XU_LY) {
+    return 'ambiguous_attempt';
+  }
+  return null;
 }
 
 export interface PaymentServiceDependencies {
   repository: PaymentRepositoryPort;
   settings?: VnpaySettings;
-  bookingExpiry?: PaymentOrderExpiryPort;
+  bookingExpiry: PaymentOrderExpiryPort;
   paymentTimeoutMinutes?: number;
   now?: () => Date;
 }
@@ -80,7 +121,7 @@ function result(
 export class PaymentService {
   private readonly repository: PaymentRepositoryPort;
   private readonly settings: VnpaySettings;
-  private readonly bookingExpiry?: PaymentOrderExpiryPort;
+  private readonly bookingExpiry: PaymentOrderExpiryPort;
   private readonly paymentTimeoutMinutes: number;
   private readonly now: () => Date;
 
@@ -117,11 +158,10 @@ export class PaymentService {
 
     this.ensureOrderAccess(order, actor);
 
-    if (
-      order.trang_thai_don === DON_DAT_VE_STATUS.CHO_THANH_TOAN &&
-      this.bookingExpiry &&
-      (await this.bookingExpiry.expireOrderIfOverdue(order.ma_don_ve))
-    ) {
+    const checked = order.trang_thai_don === DON_DAT_VE_STATUS.CHO_THANH_TOAN
+      ? await this.bookingExpiry.checkPaymentWindow(order.ma_don_ve) : null;
+    if (checked) order.trang_thai_don = checked.status;
+    if (checked?.expired) {
       throw new AppError(
         HTTP_STATUS.CONFLICT,
         ERROR_CODES.BOOKING_EXPIRED,
@@ -164,16 +204,16 @@ export class PaymentService {
       );
     }
 
-    const now = this.now();
-    const orderCreatedAt = new Date(order.thoi_gian_tao).getTime();
-    const orderExpiresAt = Number.isFinite(orderCreatedAt)
-      ? orderCreatedAt + this.paymentTimeoutMinutes * 60_000
-      : now.getTime() + this.settings.expireMinutes * 60_000;
+    if (!checked) throw new Error('Missing payment window');
+    const now = new Date(checked.now);
+    const { start, end: orderExpiresAt } = paymentWindow(
+      order.thoi_gian_tao, this.paymentTimeoutMinutes, checked.now,
+    );
     const expireAt = new Date(
       Math.min(orderExpiresAt, now.getTime() + this.settings.expireMinutes * 60_000),
     );
 
-    if (expireAt.getTime() <= now.getTime()) {
+    if (now.getTime() < start || expireAt.getTime() <= now.getTime()) {
       throw new AppError(
         HTTP_STATUS.CONFLICT,
         ERROR_CODES.BOOKING_EXPIRED,
@@ -201,16 +241,20 @@ export class PaymentService {
 
   public async processVnpayCallback(
     rawQuery: Record<string, unknown>,
+    source: 'return' | 'ipn' | 'unknown' = 'unknown',
   ): Promise<VnpayProcessResult> {
     const params = extractVnpayParams(rawQuery);
 
-    if (!this.settings.hashSecret) {
+    if (!this.settings.hashSecret || !this.settings.tmnCode) {
       logger.error('vnpay_hash_secret_missing');
       return result('99', 'Cổng thanh toán chưa được cấu hình');
     }
 
-    if (!verifyVnpaySignature(params, this.settings.hashSecret)) {
-      logger.warn({ txnRef: params.vnp_TxnRef ?? null }, 'vnpay_invalid_signature');
+    if (Object.entries(rawQuery).some(([key, value]) => key.startsWith('vnp_') && typeof value !== 'string') ||
+        !verifyVnpaySignature(params, this.settings.hashSecret) ||
+        params.vnp_TmnCode !== this.settings.tmnCode ||
+        (params.vnp_Version !== undefined && params.vnp_Version !== this.settings.version)) {
+      logger.warn('vnpay_invalid_signature');
       return result('97', 'Chữ ký không hợp lệ');
     }
 
@@ -220,14 +264,14 @@ export class PaymentService {
     }
 
     try {
-      const processed = await withTransaction(async (connection) => {
+      const decision = await withTransaction<CallbackDecision>(async (connection) => {
         const order = await this.repository.lockOrderByIdentifier(txnRef, connection);
-        if (!order) {
+        if (!order || order.ma_dinh_danh_don !== txnRef) {
           return result('01', 'Không tìm thấy đơn hàng');
         }
 
         const payment = await this.repository.findVnpayPayment(order.ma_don_ve, connection);
-        if (!payment) {
+        if (!payment || payment.ma_don_ve !== order.ma_don_ve || payment.phuong_thuc !== 'VNPAY') {
           return result('01', 'Không tìm thấy giao dịch thanh toán', {
             ma_don_ve: order.ma_don_ve,
             ma_dinh_danh_don: order.ma_dinh_danh_don,
@@ -235,15 +279,18 @@ export class PaymentService {
         }
 
         const expectedAmount = new Decimal(order.tong_tien).mul(100).toFixed(0);
-        if (params.vnp_Amount !== expectedAmount) {
-          logger.warn(
-            { orderId: order.ma_don_ve, expectedAmount, received: params.vnp_Amount },
-            'vnpay_amount_mismatch',
-          );
-          return result('04', 'Số tiền thanh toán không khớp', {
-            ma_don_ve: order.ma_don_ve,
-            ma_dinh_danh_don: order.ma_dinh_danh_don,
-          });
+        if (params.vnp_Amount !== expectedAmount || !new Decimal(payment.so_tien).eq(order.tong_tien) ||
+            (params.vnp_CurrCode !== undefined && params.vnp_CurrCode !== this.settings.currCode)) {
+          return {
+            ...result('04', 'Số tiền thanh toán không khớp', {
+              ma_don_ve: order.ma_don_ve,
+              ma_dinh_danh_don: order.ma_dinh_danh_don,
+            }),
+            mismatch: {
+              orderId: order.ma_don_ve, expectedAmount,
+              received: params.vnp_Amount && /^\d{1,18}$/.test(params.vnp_Amount) ? params.vnp_Amount : null,
+            },
+          };
         }
 
         if (order.trang_thai_don === DON_DAT_VE_STATUS.DA_THANH_TOAN) {
@@ -257,25 +304,78 @@ export class PaymentService {
           });
         }
 
+        const successful = isSuccessfulVnpayResponse(params);
+        const transactionNo = gatewayTransactionNo(params.vnp_TransactionNo);
+        if (transactionNo && await this.repository.transactionUsedElsewhere(
+          transactionNo, payment.ma_thanh_toan, connection)) {
+          return result('02', 'Mã giao dịch đã được ghi nhận');
+        }
+        const details = {
+          ma_don_ve: order.ma_don_ve, ma_dinh_danh_don: order.ma_dinh_danh_don,
+          trang_thai_don: order.trang_thai_don, ma_giao_dich_vnpay: transactionNo,
+        };
+        const review = (status: string, reason?: string) => ({
+          orderId: order.ma_don_ve, paymentId: payment.ma_thanh_toan, txnRef, transactionNo,
+          amount: order.tong_tien, currency: this.settings.currCode, source,
+          orderStatus: status, outcome: TRANG_THAI_THANH_TOAN.THANH_CONG,
+          ...(reason ? { reason } : {}),
+        });
         if (order.trang_thai_don === DON_DAT_VE_STATUS.DA_HUY) {
-          logger.warn(
-            {
-              orderId: order.ma_don_ve,
-              transactionNo: params.vnp_TransactionNo ?? null,
-            },
-            'vnpay_paid_after_cancel',
-          );
-          return result('00', 'Đơn hàng đã hủy, ghi nhận để hoàn tiền thủ công', {
-            ma_don_ve: order.ma_don_ve,
-            ma_dinh_danh_don: order.ma_dinh_danh_don,
-            trang_thai_don: order.trang_thai_don,
-            ma_giao_dich_vnpay: params.vnp_TransactionNo ?? null,
-          });
+          const alreadyPaid = transactionNo !== null &&
+            payment.trang_thai === TRANG_THAI_THANH_TOAN.THANH_CONG &&
+            payment.ma_giao_dich_vnpay === transactionNo;
+          const late = successful && !alreadyPaid;
+          return {
+            ...result('00', late ? 'Đơn hàng đã hủy, ghi nhận để hoàn tiền thủ công' : 'Đơn hàng đã hủy', details),
+            review: late ? review(order.trang_thai_don) : undefined,
+          };
         }
 
-        const responsePayload = JSON.stringify(params);
+        const response = params.vnp_ResponseCode ?? '';
+        const status = params.vnp_TransactionStatus;
+        if (order.trang_thai_don !== DON_DAT_VE_STATUS.CHO_THANH_TOAN ||
+            !/^\d{2}$/.test(response) || (status && !/^\d{2}$/.test(status)) ||
+            (status && (status === '00') !== (response === '00'))) {
+          return result('99', 'Kết quả thanh toán không hợp lệ', details);
+        }
+        if (payment.trang_thai === TRANG_THAI_THANH_TOAN.THANH_CONG ||
+            (payment.ma_giao_dich_vnpay && payment.ma_giao_dich_vnpay !== transactionNo)) {
+          return result('02', 'Mã giao dịch đã được ghi nhận', details);
+        }
 
-        if (!isSuccessfulVnpayResponse(params)) {
+        const window = paymentWindow(order.thoi_gian_tao, this.paymentTimeoutMinutes, order.lockedAtMs);
+        const reason = successful ? paymentReviewReason(
+          params, payment, order, window, this.settings.version,
+        ) : null;
+
+        // A late browser return must not consume the IPN's opportunity to prove timely payment.
+        if (window.expired && source !== 'ipn') {
+          return {
+            ...result('00', 'Đơn đã quá hạn, chưa xác nhận thanh toán', details),
+            review: successful ? review(order.trang_thai_don, reason ?? 'late_return') : undefined,
+          };
+        }
+        if (window.expired && (!successful || reason)) {
+          const released = await this.bookingExpiry.cancelLockedPending(order, connection);
+          const cancelled = DON_DAT_VE_STATUS.DA_HUY;
+          return {
+            ...result('00', 'Đơn đã hết hạn thanh toán và bị hủy', { ...details, trang_thai_don: cancelled }),
+            released, review: successful ? review(cancelled, reason ?? 'expired') : undefined,
+          };
+        }
+        if (reason) {
+          return {
+            ...result('00', 'Chưa xác nhận thanh toán, cần đối soát', details),
+            review: review(order.trang_thai_don, reason),
+          };
+        }
+
+        const responsePayload = JSON.stringify({
+          vnp_TxnRef: txnRef, vnp_TransactionNo: transactionNo, vnp_Amount: expectedAmount,
+          vnp_ResponseCode: response, vnp_TransactionStatus: status, vnp_PayDate: params.vnp_PayDate,
+        });
+
+        if (!successful) {
           await this.repository.markPaymentFailed(
             {
               ma_thanh_toan: payment.ma_thanh_toan,
@@ -292,12 +392,12 @@ export class PaymentService {
           });
         }
 
-        const vnpayTransactionNo = params.vnp_TransactionNo ?? txnRef;
+        if (!transactionNo) throw new Error('Missing verified transaction number');
 
         await this.repository.markPaymentSuccess(
           {
             ma_thanh_toan: payment.ma_thanh_toan,
-            ma_giao_dich_vnpay: vnpayTransactionNo,
+            ma_giao_dich_vnpay: transactionNo,
             thong_tin_phan_hoi: responsePayload,
           },
           connection,
@@ -309,11 +409,20 @@ export class PaymentService {
           ma_don_ve: order.ma_don_ve,
           ma_dinh_danh_don: order.ma_dinh_danh_don,
           trang_thai_don: DON_DAT_VE_STATUS.DA_THANH_TOAN,
-          ma_giao_dich_vnpay: vnpayTransactionNo,
+          ma_giao_dich_vnpay: transactionNo,
           thanh_cong: true,
         });
       });
 
+      // Only the committed attempt may publish or request manual reconciliation.
+      const { review, released, mismatch, ...processed } = decision;
+      if (mismatch) logger.warn(mismatch, 'vnpay_amount_mismatch');
+      if (review) {
+        logger.warn({ ...review, recordedAt: this.now().toISOString() },
+          review.orderStatus === DON_DAT_VE_STATUS.DA_HUY
+            ? 'vnpay_paid_after_cancel' : 'vnpay_payment_review');
+      }
+      if (released) await this.bookingExpiry.publishExpired(released);
       if (processed.thanh_cong && !processed.already_confirmed && processed.ma_don_ve) {
         await this.publishPaidOrder(processed.ma_don_ve);
       }
@@ -328,7 +437,7 @@ export class PaymentService {
         });
       }
 
-      logger.error({ err: error, txnRef }, 'vnpay_callback_failed');
+      logger.error({ code: getMySqlErrorCode(error) }, 'vnpay_callback_failed');
       return result('99', 'Lỗi hệ thống, vui lòng thử lại');
     }
   }

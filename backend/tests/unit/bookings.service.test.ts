@@ -50,6 +50,7 @@ const BASE_INPUT: CreateBookingInput = {
 };
 
 interface HarnessOptions {
+  closeMinutes?: number;
   failSecondTicketInsert?: boolean;
   bookedSeats?: string[];
   expiredOrders?: ExpiredBookingOrder[];
@@ -170,7 +171,11 @@ function createHarness(options: HarnessOptions = {}) {
       return id;
     }),
     findOrderById: vi.fn(async (id: string) => buildOrder(id)),
-    lockOrder: vi.fn(async (id: string) => buildOrder(id)),
+    databaseTime: vi.fn(async () => (options.now?.() ?? NOW).getTime()),
+    lockOrder: vi.fn(async (id: string) => {
+      const row = buildOrder(id);
+      return row && { ...row, lockedAtMs: (options.now?.() ?? NOW).getTime() };
+    }),
     findOrderByIdentifier: vi.fn(async () => null),
     cancelOrder: vi.fn(async (id: string) => {
       const input = orderInputs.get(id);
@@ -237,7 +242,7 @@ function createHarness(options: HarnessOptions = {}) {
   };
 
   const seatLocks = {
-    verifyForBooking: vi.fn(async () => undefined),
+    verifyForBooking: vi.fn(async () => ['hold_client_12345:first', 'hold_client_12345:second']),
     consumeAfterBooking: vi.fn(async () => undefined),
     getActiveSeatCodes: vi.fn(async () => new Set<string>()),
   } as unknown as SeatLockService;
@@ -267,6 +272,7 @@ function createHarness(options: HarnessOptions = {}) {
       })),
     },
     now: options.now ?? (() => NOW),
+    tripBookingCloseMinutes: options.closeMinutes,
   });
 
   return {
@@ -278,6 +284,45 @@ function createHarness(options: HarnessOptions = {}) {
   };
 }
 
+describe('BUG-012 – xác nhận tạo đơn', () => {
+  it.each([
+    [1_860_000, 30, true], [1_801_000, 30, true], [1_800_000, 30, true],
+    [1_799_999, 30, false], [1_799_000, 30, false], [900_000, 30, false],
+    [0, 30, false], [-1, 30, false], [0, 0, false], [1, 0, true],
+    [900_000, 15, true], [899_999, 15, false],
+  ] as const)('còn %i ms, ngưỡng %i phút, mở bán %s', async (ms, minutes, open) => {
+    const now = new Date(Date.parse('2026-10-21T12:00:00Z') - ms);
+    const { service, seatLocks, repository } = createHarness({ now: () => now, closeMinutes: minutes });
+    const order = service.create(BASE_INPUT, STAFF_ACTOR);
+    if (open) await expect(order).resolves.toMatchObject({ trang_thai_don: 'DA_THANH_TOAN' });
+    else await expect(order).rejects.toMatchObject({ code: ERROR_CODES.TRIP_NOT_BOOKABLE });
+    expect(repository.createOrder).toHaveBeenCalledTimes(open ? 1 : 0);
+    expect(seatLocks.consumeAfterBooking).toHaveBeenCalledTimes(open ? 1 : 0);
+  });
+
+  it.each(['2026-10-21', '2026-10-31', '2026-12-31'])('23:40 ngày %s đi 00:10 hôm sau', async (day) => {
+    const now = new Date(day + 'T23:40:00+07:00');
+    const { service, repository } = createHarness({ now: () => now, closeMinutes: 30 });
+    const trip = (await repository.findTripForBooking(10))!;
+    repository.findTripForBooking = async () => ({
+      ...trip, thoi_gian_xuat_ben: new Date(now.getTime() + 1_800_000).toISOString(),
+    });
+    await expect(service.create(BASE_INPUT, STAFF_ACTOR)).resolves.toBeDefined();
+  });
+
+  it('TC16: đơn hợp lệ giữ nguyên hạn thanh toán sau khi chuyến đóng bán', async () => {
+    let now = NOW;
+    const { service, repository } = createHarness({ now: () => now, closeMinutes: 30 });
+    const trip = (await repository.findTripForBooking(10))!;
+    repository.findTripForBooking = async () => ({ ...trip, thoi_gian_xuat_ben: '2026-10-21T08:31:00Z' });
+    const order = await service.create({ ...BASE_INPUT, phuong_thuc_thanh_toan: 'VNPAY' }, CUSTOMER_ACTOR);
+    now = new Date('2026-10-21T08:02:00Z');
+    const current = await service.getById(order.ma_don_ve, CUSTOMER_ACTOR);
+    expect(current.trang_thai_don).toBe('CHO_THANH_TOAN');
+    expect(current.thoi_gian_het_han).toBe('2026-10-21T08:15:00.000Z');
+  });
+});
+
 describe('BookingService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -288,7 +333,8 @@ describe('BookingService', () => {
     const bookedEvents: string[] = [];
     const unsubscribe = onSeatBooked((event) => bookedEvents.push(event.ma_don_ve));
 
-    const result = await harness.service.create(BASE_INPUT, STAFF_ACTOR);
+    const hold_ids = { A1: 'old_hold_001', A2: 'new_hold_002' };
+    const result = await harness.service.create({ ...BASE_INPUT, hold_ids }, STAFF_ACTOR);
 
     expect(result.trang_thai_don).toBe('DA_THANH_TOAN');
     expect(result.thoi_gian_het_han).toBeNull();
@@ -303,11 +349,13 @@ describe('BookingService', () => {
       10,
       ['A1', 'A2'],
       'hold_client_12345',
+      hold_ids,
     );
     expect(harness.seatLocks.consumeAfterBooking).toHaveBeenCalledWith(
       10,
       ['A1', 'A2'],
       'hold_client_12345',
+      ['hold_client_12345:first', 'hold_client_12345:second'],
     );
     expect(bookedEvents).toEqual([result.ma_don_ve]);
 
@@ -364,6 +412,7 @@ describe('BookingService', () => {
       10,
       ['A1', 'A2'],
       'hold_client_12345',
+      ['hold_client_12345:first', 'hold_client_12345:second'],
     );
   });
 
@@ -390,6 +439,16 @@ describe('BookingService', () => {
     ).rejects.toMatchObject({
       code: ERROR_CODES.BOOKING_IDEMPOTENCY_CONFLICT,
     });
+  });
+
+  it('BUG-020: từ chối cả đơn trước giao dịch khi một khóa không đủ thời gian', async () => {
+    const { service, seatLocks, repository } = createHarness();
+    const error = new AppError(409, ERROR_CODES.SEAT_LOCK_NOT_OWNED, 'Còn dưới 30 giây');
+    vi.mocked(seatLocks.verifyForBooking).mockRejectedValueOnce(error);
+    await expect(service.create(BASE_INPUT, CUSTOMER_ACTOR)).rejects.toBe(error);
+    expect(repository.findTripForBooking).not.toHaveBeenCalled();
+    expect(repository.createOrder).not.toHaveBeenCalled();
+    expect(seatLocks.consumeAfterBooking).not.toHaveBeenCalled();
   });
 
   it('chặn ghế đã bán trong cơ sở dữ liệu', async () => {
@@ -474,7 +533,7 @@ describe('BookingService', () => {
   });
 
   it('tự hủy đơn quá hạn thanh toán', async () => {
-    const harness = createHarness();
+    const harness = createHarness({ now: () => new Date(NOW.getTime() + 900_000) });
     const order = await harness.service.create(BASE_INPUT, CUSTOMER_ACTOR);
 
     harness.repository.findExpiredOrders = vi.fn(async () => [

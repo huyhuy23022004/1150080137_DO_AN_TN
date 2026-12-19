@@ -6,6 +6,14 @@ import type {
   VehicleRepositoryPort,
 } from '../../src/modules/vehicles/vehicles.types';
 
+const transactionExecutor = {};
+vi.mock('../../src/db/transaction', () => ({
+  withTransaction: async <T>(work: (executor: object) => Promise<T>) => work(transactionExecutor),
+}));
+
+const layout = { findSeatLayout: vi.fn(async () => []) };
+const holds = { hasLiveSeatLocks: vi.fn(async () => false) };
+
 const ACTIVE_VEHICLE: VehicleRecord = {
   ma_xe: 261,
   ma_loai_xe: 1,
@@ -35,6 +43,8 @@ function createRepository(overrides: Partial<VehicleRepositoryPort> = {}): Vehic
     findById: vi.fn(async () => ACTIVE_VEHICLE),
     findActiveTripByVehicle: vi.fn(async () => ({ ma_chuyen: 928 })),
     findUpcomingSapChayTrips: vi.fn(async () => ({ total: 0, ma_chuyen: [] })),
+    lockVehicleType: vi.fn(async () => 1),
+    findLayoutObligations: vi.fn(async () => []),
     plateExists: vi.fn(async () => false),
     vehicleTypeExists: vi.fn(async () => true),
     create: vi.fn(async () => 261),
@@ -58,7 +68,7 @@ describe('VehicleService trạng thái vận hành', () => {
   });
 
   it('trả trạng thái hiển thị Đang chạy và mã chuyến khi xe có chuyến DANG_CHAY', async () => {
-    const service = new VehicleService(createRepository());
+    const service = new VehicleService(createRepository(), layout, holds);
 
     await expect(service.getById(261)).resolves.toMatchObject({
       bien_so_xe: '51B-456.78',
@@ -73,7 +83,7 @@ describe('VehicleService trạng thái vận hành', () => {
     const repository = createRepository({
       list: vi.fn(async () => ({ items: [ACTIVE_VEHICLE], total: 1 })),
     });
-    const service = new VehicleService(repository);
+    const service = new VehicleService(repository, layout, holds);
 
     const result = await service.list({ trang_thai: 'DANG_CHAY', page: '1', limit: '20' });
 
@@ -90,7 +100,7 @@ describe('VehicleService trạng thái vận hành', () => {
     const repository = createRepository({
       list: vi.fn(async () => ({ items: [READY_VEHICLE], total: 1 })),
     });
-    const service = new VehicleService(repository);
+    const service = new VehicleService(repository, layout, holds);
 
     const result = await service.list({ trang_thai: 'HOAT_DONG' });
 
@@ -102,7 +112,7 @@ describe('VehicleService trạng thái vận hành', () => {
 
   it('chặn chuyển xe sang Bảo dưỡng khi đang có chuyến DANG_CHAY', async () => {
     const repository = createRepository();
-    const service = new VehicleService(repository);
+    const service = new VehicleService(repository, layout, holds);
 
     await expect(
       service.update(261, { ...UPDATE_INPUT, trang_thai: 'BAO_DUONG' }),
@@ -116,7 +126,7 @@ describe('VehicleService trạng thái vận hành', () => {
 
   it('vẫn cho phép giữ trạng thái Hoạt động cho xe đang chạy chuyến', async () => {
     const repository = createRepository();
-    const service = new VehicleService(repository);
+    const service = new VehicleService(repository, layout, holds);
 
     await service.update(261, { ...UPDATE_INPUT, trang_thai: 'HOAT_DONG' });
 
@@ -124,12 +134,13 @@ describe('VehicleService trạng thái vận hành', () => {
     expect(repository.update).toHaveBeenCalledWith(
       261,
       expect.objectContaining({ trang_thai: 'HOAT_DONG' }),
+      transactionExecutor,
     );
   });
 
   it('không cho chọn tay trạng thái Đang chạy khi tạo xe', async () => {
     const repository = createRepository();
-    const service = new VehicleService(repository);
+    const service = new VehicleService(repository, layout, holds);
 
     await expect(
       service.create({
@@ -152,7 +163,7 @@ describe('VehicleService trạng thái vận hành', () => {
         ma_chuyen: [886, 887, 888],
       })),
     });
-    const service = new VehicleService(repository);
+    const service = new VehicleService(repository, layout, holds);
 
     await expect(
       service.update(261, { ...UPDATE_INPUT, trang_thai: 'BAO_DUONG' }),
@@ -169,13 +180,14 @@ describe('VehicleService trạng thái vận hành', () => {
       findActiveTripByVehicle: vi.fn(async () => null),
       findUpcomingSapChayTrips: vi.fn(async () => ({ total: 0, ma_chuyen: [] })),
     });
-    const service = new VehicleService(repository);
+    const service = new VehicleService(repository, layout, holds);
 
     await service.update(261, { ...UPDATE_INPUT, trang_thai: 'BAO_DUONG' });
 
     expect(repository.update).toHaveBeenCalledWith(
       261,
       expect.objectContaining({ trang_thai: 'BAO_DUONG' }),
+      transactionExecutor,
     );
   });
 });

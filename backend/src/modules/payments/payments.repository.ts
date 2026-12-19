@@ -1,4 +1,5 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { paymentClock } from '../bookings/payment-window';
 import { pool } from '../../config/database';
 import type { DbExecutor } from '../../db/types';
 import { toIsoUtc } from '../../utils/datetime';
@@ -36,6 +37,8 @@ interface PaymentRow extends RowDataPacket {
   ma_giao_dich_vnpay: string | null;
   so_tien: string;
   trang_thai: string;
+  single_attempt: number;
+  all_active: number;
 }
 
 const ORDER_COLUMNS = `
@@ -97,14 +100,25 @@ export class PaymentRepository implements PaymentRepositoryPort {
   public async lockOrderByIdentifier(
     code: string,
     executor: DbExecutor,
-  ): Promise<PaymentOrderRecord | null> {
+  ): Promise<(PaymentOrderRecord & { lockedAtMs: number }) | null> {
     const [rows] = await executor.execute<IdRow[]>(
       'SELECT `ma_don_ve` FROM `don_dat_ve` WHERE `ma_dinh_danh_don` = ? LIMIT 1 FOR UPDATE',
       [code],
     );
 
     const row = rows[0];
-    return row ? this.findOrderById(String(row.ma_don_ve), executor) : null;
+    if (!row) return null;
+    const lockedAtMs = await paymentClock(executor);
+    const order = await this.findOrderById(String(row.ma_don_ve), executor);
+    return order && { ...order, lockedAtMs };
+  }
+
+  public async transactionUsedElsewhere(number: string, paymentId: string, executor: DbExecutor) {
+    const [rows] = await executor.execute<RowDataPacket[]>(
+      'SELECT 1 FROM thanh_toan WHERE ma_giao_dich_vnpay = ? AND ma_thanh_toan <> ? LIMIT 1',
+      [number, paymentId],
+    );
+    return rows.length > 0;
   }
 
   public async findVnpayPayment(
@@ -113,8 +127,12 @@ export class PaymentRepository implements PaymentRepositoryPort {
   ): Promise<PaymentTransactionRecord | null> {
     const [rows] = await executor.execute<PaymentRow[]>(
       `SELECT \`ma_thanh_toan\`, \`ma_don_ve\`, \`phuong_thuc\`, \`ma_giao_dich_vnpay\`,
-              \`so_tien\`, \`trang_thai\`
-       FROM \`thanh_toan\`
+              \`so_tien\`, \`trang_thai\`,
+              (SELECT COUNT(*) = 1 FROM thanh_toan p WHERE p.ma_don_ve = t.ma_don_ve)
+                AND t.thong_tin_phan_hoi IS NULL AS single_attempt,
+              NOT EXISTS (SELECT 1 FROM chi_tiet_ve v WHERE v.ma_don_ve = t.ma_don_ve
+                          AND v.trang_thai_ve <> 'HIEU_LUC') AS all_active
+       FROM thanh_toan t
        WHERE \`ma_don_ve\` = ? AND \`phuong_thuc\` = 'VNPAY'
        ORDER BY \`ma_thanh_toan\` DESC
        LIMIT 1`,
@@ -133,6 +151,8 @@ export class PaymentRepository implements PaymentRepositoryPort {
       ma_giao_dich_vnpay: row.ma_giao_dich_vnpay === null ? null : String(row.ma_giao_dich_vnpay),
       so_tien: String(row.so_tien),
       trang_thai: String(row.trang_thai),
+      singleAttempt: Boolean(Number(row.single_attempt)),
+      allTicketsActive: Boolean(Number(row.all_active)),
     };
   }
 

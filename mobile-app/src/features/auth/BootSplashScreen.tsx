@@ -23,6 +23,7 @@ const styles = StyleSheet.create({
   },
   caption: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 15,
   },
 });
+

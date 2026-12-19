@@ -20,9 +20,25 @@ import type {
 } from './auth.types';
 import type { LoginAttemptTracker } from './login-attempt.tracker';
 import type { RefreshTokenStore } from './refresh-token.store';
+import type { SessionAccess } from './session-access';
 import { TokenService } from './token.service';
 
+export function toPublicUser(user: AuthUserRecord): PublicUser {
+  return {
+    ma_nguoi_dung: user.ma_nguoi_dung,
+    ho_va_ten: user.ho_va_ten,
+    so_dien_thoai: user.so_dien_thoai,
+    email: user.email,
+    ma_chi_nhanh: user.ma_chi_nhanh,
+    ten_chi_nhanh: user.ten_chi_nhanh ?? null,
+    ten_vai_tro: user.ten_vai_tro,
+    trang_thai_tai_khoan: user.trang_thai_tai_khoan,
+    thoi_gian_tao: user.thoi_gian_tao,
+  };
+}
+
 export interface AuthServiceDependencies {
+  sessions?: SessionAccess;
   repository: AuthRepositoryPort;
   refreshTokenStore: RefreshTokenStore;
   loginAttemptTracker: LoginAttemptTracker;
@@ -111,7 +127,7 @@ export class AuthService {
       throw new Error('User was created but could not be reloaded');
     }
 
-    return this.issueSession(user);
+    return this.startSession(user);
   }
 
   public async login(input: LoginInput): Promise<AuthSession> {
@@ -155,13 +171,28 @@ export class AuthService {
     }
 
     await tracker.reset(phone);
-    return this.issueSession(user);
+    return this.startSession(user);
   }
 
   public async refresh(refreshToken: string): Promise<AuthSession> {
     const tokenService = this.dependencies.tokenService;
-    const store = this.dependencies.refreshTokenStore;
     const claims = tokenService.verifyRefreshToken(refreshToken);
+    const sessions = this.dependencies.sessions;
+    if (!sessions) return this.rotate(refreshToken, claims);
+    return sessions.locked(claims.sub, async (user) => {
+      if (!await sessions.active(user, claims.sid)) {
+        throw new AppError(HTTP_STATUS.UNAUTHORIZED, ERROR_CODES.AUTH_REFRESH_INVALID, 'Phiên không còn hiệu lực');
+      }
+      return this.rotate(refreshToken, claims, user);
+    });
+  }
+
+  private async rotate(
+    refreshToken: string,
+    claims: ReturnType<TokenService['verifyRefreshToken']>,
+    lockedUser?: AuthUserRecord,
+  ): Promise<AuthSession> {
+    const store = this.dependencies.refreshTokenStore;
     const consumeResult = await store.consume(claims.sub, claims.jti, hashToken(refreshToken));
 
     if (consumeResult === 'REUSED') {
@@ -181,7 +212,7 @@ export class AuthService {
       );
     }
 
-    const user = await this.dependencies.repository.findUserById(claims.sub);
+    const user = lockedUser ?? await this.dependencies.repository.findUserById(claims.sub);
 
     if (!user) {
       await this.safeRevokeAll(claims.sub);
@@ -201,7 +232,7 @@ export class AuthService {
       );
     }
 
-    return this.issueSession(user);
+    return this.issueSession(user, claims.sid);
   }
 
   public async logout(refreshToken: string | undefined): Promise<void> {
@@ -211,19 +242,30 @@ export class AuthService {
 
     try {
       const claims = this.dependencies.tokenService.verifyRefreshToken(refreshToken);
-      const result = await this.dependencies.refreshTokenStore.consume(
-        claims.sub,
-        claims.jti,
-        hashToken(refreshToken),
-      );
+      const sessions = this.dependencies.sessions;
+      const revoke = async () => {
+        const result = await this.dependencies.refreshTokenStore.consume(
+          claims.sub,
+          claims.jti,
+          hashToken(refreshToken),
+        );
 
-      if (result === 'REUSED') {
-        await this.dependencies.refreshTokenStore.revokeAll(claims.sub);
-        return;
-      }
+        if (result === 'REUSED') {
+          await this.dependencies.refreshTokenStore.revokeAll(claims.sub);
+          return;
+        }
 
-      if (result === 'OK') {
-        await this.dependencies.refreshTokenStore.revoke(claims.sub, claims.jti);
+        if (result === 'OK') {
+          if (claims.sid) await sessions?.end(claims.sub, claims.sid);
+          await this.dependencies.refreshTokenStore.revoke(claims.sub, claims.jti);
+        }
+      };
+      if (sessions) {
+        await sessions.locked(claims.sub, async (user) => {
+          if (await sessions.active(user, claims.sid)) await revoke();
+        });
+      } else {
+        await revoke();
       }
     } catch (error) {
       logger.warn({ err: error }, 'logout_refresh_token_not_revoked');
@@ -370,7 +412,7 @@ export class AuthService {
       throw new Error('User was updated but could not be reloaded');
     }
 
-    return this.toPublicUser(updated);
+    return toPublicUser(updated);
   }
   public async getProfile(userId: string): Promise<PublicUser> {
     const user = await this.dependencies.repository.findUserById(userId);
@@ -391,14 +433,28 @@ export class AuthService {
       );
     }
 
-    return this.toPublicUser(user);
+    return toPublicUser(user);
   }
 
-  private async issueSession(user: AuthUserRecord): Promise<AuthSession> {
+  private async startSession(user: AuthUserRecord): Promise<AuthSession> {
+    const sessions = this.dependencies.sessions;
+    if (!sessions) return this.issueSession(user);
+    return sessions.locked(user.ma_nguoi_dung, async (current) => {
+      if (current.trang_thai_tai_khoan !== 'HOAT_DONG' ||
+          current.mat_khau_ma_hoa !== user.mat_khau_ma_hoa ||
+          current.ma_vai_tro !== user.ma_vai_tro || current.ma_chi_nhanh !== user.ma_chi_nhanh) {
+        throw invalidCredentials();
+      }
+      return this.issueSession(current);
+    });
+  }
+
+  private async issueSession(user: AuthUserRecord, existingSid?: string): Promise<AuthSession> {
+    const sid = existingSid ?? randomUUID();
     const tokenService = this.dependencies.tokenService;
     const jti = randomUUID();
-    const accessToken = tokenService.signAccessToken(user);
-    const refreshToken = tokenService.signRefreshToken(user.ma_nguoi_dung, jti);
+    const accessToken = tokenService.signAccessToken(user, sid);
+    const refreshToken = tokenService.signRefreshToken(user.ma_nguoi_dung, jti, sid);
 
     await this.dependencies.refreshTokenStore.save(
       user.ma_nguoi_dung,
@@ -407,25 +463,13 @@ export class AuthService {
       this.dependencies.refreshTtlSeconds,
     );
 
+    await this.dependencies.sessions?.activate(user, sid, !!existingSid);
+
     return {
       access_token: accessToken,
       refresh_token: refreshToken,
       expires_in: this.dependencies.tokenService.accessTtlSeconds,
-      user: this.toPublicUser(user),
-    };
-  }
-
-  private toPublicUser(user: AuthUserRecord): PublicUser {
-    return {
-      ma_nguoi_dung: user.ma_nguoi_dung,
-      ho_va_ten: user.ho_va_ten,
-      so_dien_thoai: user.so_dien_thoai,
-      email: user.email,
-      ma_chi_nhanh: user.ma_chi_nhanh,
-      ten_chi_nhanh: user.ten_chi_nhanh ?? null,
-      ten_vai_tro: user.ten_vai_tro,
-      trang_thai_tai_khoan: user.trang_thai_tai_khoan,
-      thoi_gian_tao: user.thoi_gian_tao,
+      user: toPublicUser(user),
     };
   }
 

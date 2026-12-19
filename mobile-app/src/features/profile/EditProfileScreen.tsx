@@ -183,13 +183,13 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   title: {
-    fontSize: 21,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
   },
   subtitle: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
   },
   codeRow: {
@@ -201,12 +201,13 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
   },
   codeLabel: {
-    fontSize: 13,
+    fontSize: 15,
     color: colors.muted,
   },
   codeValue: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
 });
+

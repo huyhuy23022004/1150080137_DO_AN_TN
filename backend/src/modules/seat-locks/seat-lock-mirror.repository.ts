@@ -29,8 +29,8 @@ export class SeatLockMirrorRepository implements SeatLockMirrorPort {
     return new Set(rows.map((row) => String(row.ky_hieu_ghe)));
   }
 
-  public async findActiveEntries(tripId: number): Promise<SeatLockMirrorEntry[]> {
-    const [rows] = await this.executor.execute<MirrorRow[]>(
+  public async findActiveEntries(tripId: number, executor: DbExecutor = this.executor): Promise<SeatLockMirrorEntry[]> {
+    const [rows] = await executor.execute<MirrorRow[]>(
       `SELECT \`ma_chuyen\`, \`ky_hieu_ghe\`, \`ma_nguoi_dung\`, \`thoi_gian_het_han\`
        FROM \`giu_cho_tam_thoi\`
        WHERE \`ma_chuyen\` = ? AND \`thoi_gian_het_han\` > UTC_TIMESTAMP()`,
@@ -63,7 +63,7 @@ export class SeatLockMirrorRepository implements SeatLockMirrorPort {
     }));
   }
 
-  public async upsertMany(entries: SeatLockMirrorEntry[]): Promise<void> {
+  public async upsertMany(entries: SeatLockMirrorEntry[], executor: DbExecutor = this.executor): Promise<void> {
     if (entries.length === 0) {
       return;
     }
@@ -76,7 +76,7 @@ export class SeatLockMirrorRepository implements SeatLockMirrorPort {
       toDatabaseDateTime(entry.expires_at),
     ]);
 
-    await this.executor.execute(
+    await executor.execute(
       `INSERT INTO \`giu_cho_tam_thoi\`
         (\`ma_chuyen\`, \`ky_hieu_ghe\`, \`ma_nguoi_dung\`, \`thoi_gian_het_han\`)
        VALUES ${placeholders}
@@ -87,7 +87,23 @@ export class SeatLockMirrorRepository implements SeatLockMirrorPort {
     );
   }
 
-  public async deleteMany(tripId: number, seatCodes: string[]): Promise<void> {
+  public async extendMany(entries: SeatLockMirrorEntry[], executor: DbExecutor = this.executor): Promise<void> {
+    const first = entries[0];
+    if (!first) return;
+    // All seats in this extension share a deadline. Never recreate a released row.
+    const pairs = entries.map(() => '(?, ?)').join(', ');
+    await executor.execute(
+      'UPDATE `giu_cho_tam_thoi` SET `thoi_gian_het_han` = ? WHERE `ma_chuyen` = ? ' +
+        `AND (\`ky_hieu_ghe\`, BINARY \`ma_nguoi_dung\`) IN (${pairs})`,
+      [
+        toDatabaseDateTime(first.expires_at),
+        first.ma_chuyen,
+        ...entries.flatMap((entry) => [entry.ky_hieu_ghe, entry.owner_ref]),
+      ],
+    );
+  }
+
+  public async deleteMany(tripId: number, seatCodes: string[], lockRef: string): Promise<void> {
     if (seatCodes.length === 0) {
       return;
     }
@@ -95,14 +111,16 @@ export class SeatLockMirrorRepository implements SeatLockMirrorPort {
     const placeholders = seatCodes.map(() => '?').join(', ');
     await this.executor.execute(
       `DELETE FROM \`giu_cho_tam_thoi\`
-       WHERE \`ma_chuyen\` = ? AND \`ky_hieu_ghe\` IN (${placeholders})`,
-      [tripId, ...seatCodes],
+       WHERE \`ma_chuyen\` = ? AND BINARY \`ma_nguoi_dung\` = ? AND \`ky_hieu_ghe\` IN (${placeholders})`,
+      [tripId, lockRef, ...seatCodes],
     );
   }
 
-  public async deleteExpired(): Promise<number> {
+  public async deleteExpired(entry: SeatLockMirrorEntry): Promise<number> {
     const [result] = await this.executor.execute<ResultSetHeader>(
-      'DELETE FROM `giu_cho_tam_thoi` WHERE `thoi_gian_het_han` <= UTC_TIMESTAMP()',
+      'DELETE FROM `giu_cho_tam_thoi` WHERE `ma_chuyen` = ? AND `ky_hieu_ghe` = ? ' +
+        'AND BINARY `ma_nguoi_dung` = ? AND `thoi_gian_het_han` = ? AND `thoi_gian_het_han` <= UTC_TIMESTAMP()',
+      [entry.ma_chuyen, entry.ky_hieu_ghe, entry.owner_ref, toDatabaseDateTime(entry.expires_at)],
     );
 
     return result.affectedRows;

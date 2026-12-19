@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TripService } from '../../src/modules/trips/trips.service';
+import { config } from '../../src/config/env';
 import type {
   TripRecord,
   TripRepositoryPort,
@@ -444,9 +445,9 @@ describe('TripService', () => {
   it('chặn đổi xe thay thế khác loại khi chuyến đã có vé hoặc ghế giữ', async () => {
     const repository = createRepository({
       lockTripRow: vi.fn(async () => baseTrip({ ma_xe: 2 })),
-      lockVehicle: vi.fn(async () => ({
-        ma_xe: 1,
-        ma_loai_xe: 2,
+      lockVehicle: vi.fn(async (id: number) => ({
+        ma_xe: id,
+        ma_loai_xe: id === 1 ? 2 : 1,
         bien_so_xe: '51B-289.45',
         trang_thai: 'HOAT_DONG',
       })),
@@ -485,8 +486,8 @@ describe('TripService', () => {
 
   it('chặn bắt đầu chuyến khi xe đang bảo dưỡng', async () => {
     const repository = createRepository({
-      findById: vi.fn(async () => baseTrip({ trang_thai: 'SAP_CHAY', ma_xe: 261 })),
-      findVehicleById: vi.fn(async () => ({
+      lockTripRow: vi.fn(async () => baseTrip({ trang_thai: 'SAP_CHAY', ma_xe: 261 })),
+      lockVehicle: vi.fn(async () => ({
         ma_xe: 261,
         ma_loai_xe: 1,
         bien_so_xe: '51B-456.78',
@@ -506,7 +507,7 @@ describe('TripService', () => {
 
   it('rejects an invalid trip status transition', async () => {
     const repository = createRepository({
-      findById: vi.fn(async () => baseTrip({ trang_thai: 'HUY' })),
+      lockTripRow: vi.fn(async () => baseTrip({ trang_thai: 'HUY' })),
       countTickets: vi.fn(async () => 0),
     });
     const service = new TripService(repository);
@@ -544,6 +545,43 @@ describe('TripService', () => {
         orderBy: 'driverPriority',
       }),
     );
+  });
+
+  it('BUG-012: tra cứu và sơ đồ công khai, tại quầy dùng cùng mốc do máy chủ tính', async () => {
+    const trip = baseTrip();
+    const repository = createRepository({
+      search: vi.fn(async () => ({ items: [trip], total: 1 })),
+      findById: vi.fn(async () => trip),
+    });
+    const scope = { all: true, ma_chi_nhanh: null, tinh_thanh: null };
+    const service = new TripService(repository);
+    vi.useFakeTimers();
+    try {
+      const departure = Date.parse(trip.thoi_gian_xuat_ben);
+      vi.setSystemTime(departure - 900_000);
+      const responses = [
+        (await service.search({})).items[0], (await service.searchForSale({}, scope)).items[0],
+        await service.getPublicById(10), await service.getSaleById(10, scope),
+        await service.getSeatMap(10), await service.getSaleSeatMap(10, scope),
+      ];
+      for (const item of responses) {
+        expect(item).toMatchObject({ booking_window: {
+          status: 'SAP_CHAY', server_time_ms: departure - 900_000,
+          departure_ms: departure, closes_at_ms: departure - config.booking.tripBookingCloseMinutes * 60_000,
+        } });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('BUG-012: giữ 404 khi đã hủy, trả đúng lý do cho khách', async () => {
+    const service = new TripService(createRepository({
+      findById: vi.fn(async () => baseTrip({ trang_thai: 'HUY' })),
+    }));
+    await expect(service.getPublicById(10)).rejects.toMatchObject({
+      code: 'TRIP_NOT_FOUND', statusCode: 404, message: 'Chuyến xe đã hủy.',
+    });
   });
 
   it('chỉ trả chuyến xuất phát đúng tỉnh của chi nhánh cho Phòng vé', async () => {
@@ -634,6 +672,28 @@ describe('TripService', () => {
       null,
       expect.anything(),
     );
+  });
+
+  it('BUG-005: dùng cùng kết nối để khóa chuyến, kiểm tra xe, ghi và đọc lại', async () => {
+    const repository = createRepository({
+      findById: vi.fn(async () => baseTrip({ trang_thai: 'DANG_CHAY' })),
+    });
+    const result = await new TripService(repository).changeStatus(10, 'DANG_CHAY');
+    const connection = vi.mocked(repository.lockTripRow).mock.calls[0]![1];
+    expect(connection).toBeDefined();
+    expect(vi.mocked(repository.lockVehicle).mock.calls[0]![1]).toBe(connection);
+    expect(vi.mocked(repository.updateStatus).mock.calls[0]![2]).toBe(connection);
+    expect(vi.mocked(repository.findById).mock.calls[0]![1]).toBe(connection);
+    expect(result.trang_thai).toBe('DANG_CHAY');
+  });
+
+  it('BUG-005: tác vụ tự động không tính chuyến đã được hủy bởi yêu cầu khác', async () => {
+    const repository = createRepository({
+      findExpiredSapChayTrips: vi.fn(async () => [baseTrip()]),
+      lockTripRow: vi.fn(async () => baseTrip({ trang_thai: 'HUY' })),
+    });
+    expect(await new TripService(repository).autoCancelExpiredTrips()).toEqual([]);
+    expect(repository.cancelTrip).not.toHaveBeenCalled();
   });
 
   it('marks booked and held seats in the public seat map', async () => {

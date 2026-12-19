@@ -105,11 +105,10 @@ function TicketQrCard({
         </div>
 
         <Space size={[8, 8]} wrap>
-          <Button size="small" icon={<CopyOutlined />} onClick={() => void handleCopy()}>
+          <Button icon={<CopyOutlined />} onClick={() => void handleCopy()}>
             Sao chép mã QR
           </Button>
           <Button
-            size="small"
             icon={<PrinterOutlined />}
             disabled={!qr || cancelled}
             onClick={handlePrint}

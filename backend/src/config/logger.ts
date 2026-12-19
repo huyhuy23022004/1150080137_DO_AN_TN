@@ -20,8 +20,15 @@ const redactPaths = [
   'access_token',
 ];
 
+// Callback URLs contain a signed query. Keep only the route in HTTP and error logs.
+const vnpayCallback = /\/payments\/vnpay\/(?:return|ipn)\/?(?:\?|$)/i;
+
 export const logger = pino({
   level: config.log.level,
+  serializers: {
+    url: (url: unknown) => typeof url === 'string' && vnpayCallback.test(url)
+      ? url.split('?')[0] : url,
+  },
   redact: {
     paths: redactPaths,
     censor: '[REDACTED]',
@@ -44,6 +51,14 @@ type RequestWithId = IncomingMessage & { requestId?: string };
 
 export const httpLogger = pinoHttp<IncomingMessage, ServerResponse, never>({
   logger,
+  serializers: {
+    req(req) {
+      if (typeof req.url === 'string' && vnpayCallback.test(req.url)) {
+        return { id: req.id, method: req.method, url: req.url.split('?')[0] };
+      }
+      return req;
+    },
+  },
   genReqId: (req) => {
     const request = req as RequestWithId;
     return request.requestId ?? randomUUID();

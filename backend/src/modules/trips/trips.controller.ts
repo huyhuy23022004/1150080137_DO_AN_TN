@@ -3,7 +3,9 @@ import { asyncHandler } from '../../common/async-handler';
 import { HTTP_STATUS } from '../../common/http-status';
 import { sendSuccess } from '../../common/response';
 import { XLSX_CONTENT_TYPE } from '../../utils/excel';
+import { PDF_CONTENT_TYPE } from '../../utils/pdf';
 import { buildTripsWorkbook } from './trips.excel';
+import { buildTripsPdf } from './trips.pdf';
 import type { TripService } from './trips.service';
 
 export interface TripController {
@@ -21,6 +23,7 @@ export interface TripController {
   changeStatus: RequestHandler;
   cancel: RequestHandler;
   exportExcel: RequestHandler;
+  exportPdf: RequestHandler;
   delete: RequestHandler;
 }
 
@@ -60,7 +63,7 @@ function resolveExportPeriod(req: Request): {
     const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
     const from = `${year}-${pad(month)}-01`;
     const to = `${year}-${pad(month)}-${pad(lastDay)}`;
-    return { tu_ngay: from, den_ngay: to, label: `${year}_${pad(month)}` };
+    return { tu_ngay: from, den_ngay: to, label: `${year}-${pad(month)}` };
   }
 
   if (periodType === 'year') {
@@ -75,7 +78,7 @@ function resolveExportPeriod(req: Request): {
   if (periodType === 'range') {
     const from = String(req.query.from ?? todayVietnam());
     const to = String(req.query.to ?? from);
-    return { tu_ngay: from, den_ngay: to, label: `${from}_${to}` };
+    return { tu_ngay: from, den_ngay: to, label: `${from} - ${to}` };
   }
 
   return { label: 'Tat_ca' };
@@ -241,9 +244,33 @@ export function createTripController(service: TripService): TripController {
       res.send(buffer);
     }),
 
+    exportPdf: asyncHandler(async (req, res) => {
+      const period = resolveExportPeriod(req);
+      const trips = await service.listForExport(
+        {
+          ma_tuyen: req.query.routeId ?? req.query.ma_tuyen,
+          trang_thai: typeof req.query.status === 'string' ? req.query.status : undefined,
+          tu_ngay: period.tu_ngay,
+          den_ngay: period.den_ngay,
+        },
+        req.scope,
+      );
+      const buffer = await buildTripsPdf(trips, period.label);
+      const filename = `Lich_su_chuyen_xe_Mikey_${period.label.replaceAll(
+        /[^0-9A-Za-z_-]/g,
+        '_',
+      )}.pdf`;
+
+      res.setHeader('Content-Type', PDF_CONTENT_TYPE);
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+      res.send(buffer);
+    }),
+
     delete: asyncHandler(async (req, res) => {
       await service.delete(parseId(req.params.id), req.scope);
       sendSuccess(res, { message: 'Đã xóa chuyến xe' });
     }),
   };
 }
+

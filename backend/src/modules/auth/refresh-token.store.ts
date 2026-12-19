@@ -37,7 +37,11 @@ function userSessionsKey(userId: string): string {
   return redisKey('auth', 'rt', 'user', userId);
 }
 
-function storeUnavailable(): AppError {
+export function permissionKey(userId: string): string {
+  return redisKey('auth', 'permissions', userId);
+}
+
+export function storeUnavailable(): AppError {
   return new AppError(
     HTTP_STATUS.SERVICE_UNAVAILABLE,
     ERROR_CODES.SERVICE_UNAVAILABLE,
@@ -116,7 +120,7 @@ export class RedisRefreshTokenStore implements RefreshTokenStore {
         pipeline.del(sessionKey(userId, jti));
       }
 
-      pipeline.del(userSessionsKey(userId));
+      pipeline.del(userSessionsKey(userId), permissionKey(userId));
       const result = await pipeline.exec();
 
       if (!result) {

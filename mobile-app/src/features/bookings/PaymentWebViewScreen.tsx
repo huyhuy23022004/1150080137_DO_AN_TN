@@ -1,7 +1,8 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import { bookingsApi } from '../../api/endpoints/bookings';
 import { getErrorMessage } from '../../api/errors';
@@ -9,7 +10,7 @@ import { Button } from '../../components/Button';
 import { InlineNotice } from '../../components/InlineNotice';
 import { env } from '../../config/env';
 import type { AppStackParamList } from '../../navigation/types';
-import { colors, spacing } from '../../theme/colors';
+import { colors, radius, spacing } from '../../theme/colors';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'PaymentWebView'>;
 
@@ -132,7 +133,7 @@ export function PaymentWebViewScreen({ route, navigation }: Props) {
   };
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <WebView
         source={{ uri: paymentUrl }}
         startInLoadingState
@@ -153,6 +154,14 @@ export function PaymentWebViewScreen({ route, navigation }: Props) {
             <Text style={styles.loadingText}>Đang mở cổng thanh toán VNPAY...</Text>
           </View>
         )}
+        renderError={() => (
+          <ScrollView style={StyleSheet.absoluteFill} contentContainerStyle={styles.loadingError}>
+            <Text style={styles.processingTitle}>Không mở được trang thanh toán</Text>
+            <Text style={styles.processingText}>
+              Chưa xác định được kết quả. Chọn “Kiểm tra lại” để xem đơn hiện tại trước khi thanh toán tiếp.
+            </Text>
+          </ScrollView>
+        )}
       />
 
       {processing ? (
@@ -167,7 +176,7 @@ export function PaymentWebViewScreen({ route, navigation }: Props) {
         </View>
       ) : null}
 
-      <View style={styles.footer}>
+      <ScrollView style={styles.footerScroll} contentContainerStyle={styles.footer}>
         {error ? <InlineNotice tone="error" message={error} /> : null}
         <Text style={styles.hint}>
           Nếu ứng dụng ngân hàng được mở, hãy hoàn tất thanh toán rồi quay lại và kiểm tra kết quả.
@@ -192,8 +201,8 @@ export function PaymentWebViewScreen({ route, navigation }: Props) {
             style={styles.flexButton}
           />
         </View>
-      </View>
-    </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
@@ -204,6 +213,7 @@ const styles = StyleSheet.create({
   },
   loading: {
     position: 'absolute',
+    padding: spacing.lg,
     top: 0,
     right: 0,
     bottom: 0,
@@ -214,8 +224,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   loadingText: {
-    fontSize: 14,
+    fontSize: 16,
     color: colors.muted,
+  },
+  loadingError: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.lg,
+    gap: spacing.md,
+    backgroundColor: colors.background,
   },
   overlay: {
     position: 'absolute',
@@ -223,47 +241,55 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(13, 31, 20, 0.55)',
+    backgroundColor: colors.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.xl,
   },
   processingCard: {
     backgroundColor: colors.surface,
-    borderRadius: 18,
+    borderRadius: radius.lg,
     padding: spacing.xl,
     alignItems: 'center',
     gap: spacing.md,
     width: '100%',
   },
   processingTitle: {
-    fontSize: 17,
+    textAlign: 'center',
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
   },
   processingText: {
-    fontSize: 13,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 22,
     color: colors.muted,
     textAlign: 'center',
   },
-  footer: {
+  footerScroll: {
+    flexGrow: 0,
+    maxHeight: '50%',
     backgroundColor: colors.surface,
     borderTopWidth: 1,
     borderTopColor: colors.border,
+  },
+  footer: {
     padding: spacing.lg,
     gap: spacing.sm,
   },
   hint: {
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
   },
   actions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   flexButton: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 140,
   },
 });
+

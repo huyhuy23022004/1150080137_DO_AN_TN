@@ -1,7 +1,7 @@
 import type { FinanceReport, RevenueTimeReport } from '../statistics/statistics.types';
 import {
-  autoFitColumns,
   createWorkbook,
+  setColumnWidths,
   setupReportSheet,
   styleDataCell,
   styleMoneyCell,
@@ -68,7 +68,7 @@ export async function buildRevenueWorkbook(
     Number(revenue.summary.tien_hoan),
     Number(revenue.summary.doanh_thu_thuan),
   ]);
-  autoFitColumns(revenueSheet);
+  setColumnWidths(revenueSheet, [18, 16, 16, 22, 20, 22]);
 
   const financeSheet = workbook.addWorksheet('Thu nhập DN & TNCN');
   setupReportSheet(financeSheet, 'THU NHẬP DOANH NGHIỆP & THUẾ TNCN', subtitle, 2);
@@ -96,7 +96,7 @@ export async function buildRevenueWorkbook(
     styleMoneyCell(row.getCell(2), value);
     financeRowNumber += 1;
   }
-  autoFitColumns(financeSheet);
+  setColumnWidths(financeSheet, [36, 22]);
 
   return workbookToBuffer(workbook);
 }

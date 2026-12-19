@@ -325,7 +325,7 @@ export function UsersPage() {
       render: (value: string, record) => (
         <div>
           <div style={{ fontWeight: 500 }}>{value}</div>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 15 }}>
             {record.so_dien_thoai}
             {record.email ? ` · ${record.email}` : ''}
           </Typography.Text>
@@ -645,3 +645,4 @@ export function UsersPage() {
     </Space>
   );
 }
+

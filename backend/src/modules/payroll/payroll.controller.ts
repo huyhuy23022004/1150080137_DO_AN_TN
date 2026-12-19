@@ -3,7 +3,9 @@ import { asyncHandler } from '../../common/async-handler';
 import { HTTP_STATUS } from '../../common/http-status';
 import { sendSuccess } from '../../common/response';
 import { XLSX_CONTENT_TYPE } from '../../utils/excel';
+import { PDF_CONTENT_TYPE } from '../../utils/pdf';
 import { buildPayrollWorkbook } from './payroll.excel';
+import { buildPayrollPdf } from './payroll.pdf';
 import type { PayrollActor } from './payroll.types';
 import type { PayrollService } from './payroll.service';
 
@@ -14,6 +16,7 @@ export interface PayrollController {
   listSalaries: RequestHandler;
   generateSalaries: RequestHandler;
   exportExcel: RequestHandler;
+  exportPdf: RequestHandler;
   listConfigs: RequestHandler;
   createConfig: RequestHandler;
   adjustSalary: RequestHandler;
@@ -159,5 +162,20 @@ export function createPayrollController(service: PayrollService): PayrollControl
       res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
       res.send(buffer);
     }),
+
+    exportPdf: asyncHandler(async (req, res) => {
+      const salaries = await service.getSalaries(toActor(req), parseQuery(req));
+      const shifted = new Date(Date.now() + 7 * 3_600_000);
+      const month = Number(req.query.thang ?? shifted.getUTCMonth() + 1);
+      const year = Number(req.query.nam ?? shifted.getUTCFullYear());
+      const buffer = await buildPayrollPdf(salaries, month, year);
+      const filename = `Bang_luong_nhan_su_T${month}_${year}.pdf`;
+
+      res.setHeader('Content-Type', PDF_CONTENT_TYPE);
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+      res.send(buffer);
+    }),
   };
 }
+

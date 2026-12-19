@@ -119,6 +119,30 @@ export const tripsApi = {
     };
   },
 
+  async exportPdf(filters: {
+    periodType: 'all' | 'day' | 'month' | 'year' | 'range';
+    date?: string;
+    month?: number;
+    year?: number;
+    from?: string;
+    to?: string;
+    routeId?: number;
+    status?: TripStatus;
+  }): Promise<DownloadedFile> {
+    const response = await http.get<Blob>('/trips/export-pdf', {
+      params: filters,
+      responseType: 'blob',
+    });
+
+    return {
+      blob: response.data,
+      filename: filenameFromDisposition(
+        response.headers['content-disposition'],
+        'Lich_su_chuyen_xe_Mikey.pdf',
+      ),
+    };
+  },
+
   async delete(id: number): Promise<void> {
     await http.delete(`/admin/trips/${id}`);
   },

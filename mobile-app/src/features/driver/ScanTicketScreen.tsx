@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
-import { useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ticketsApi } from '../../api/endpoints/tickets';
 import { getErrorMessage } from '../../api/errors';
@@ -16,6 +16,7 @@ import { publishTicketCheckedIn } from '../../services/ticket-events';
 import { colors, radius, spacing } from '../../theme/colors';
 import type { CheckinResult } from '../../types/ticket';
 import { formatCurrency, formatDateTime } from '../../utils/format';
+import { selectTripAgain, useCheckinScope, useScreenRequest, validTripId } from './useCheckinScope';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'DriverScan'>;
 
@@ -65,7 +66,7 @@ function ResultCard({
         </View>
         <View style={styles.resultRow}>
           <Text style={styles.resultLabel}>Tuyến</Text>
-          <Text style={styles.resultValue} numberOfLines={2}>
+          <Text style={styles.resultValue}>
             {ve.ten_tuyen}
           </Text>
         </View>
@@ -94,11 +95,9 @@ function ResultCard({
 }
 
 function ManualEntry({
-  tripId,
   submitting,
   onSubmit,
 }: {
-  tripId?: number;
   submitting: boolean;
   onSubmit: (token: string) => Promise<void>;
 }) {
@@ -109,7 +108,6 @@ function ManualEntry({
       <Text style={styles.manualTitle}>Nhập mã vé thủ công</Text>
       <Text style={styles.manualHint}>
         Nhập mã QR in trên vé nếu camera không đọc được.
-        {tripId ? ` Chuyến #${tripId}.` : ''}
       </Text>
       <TextField
         label="Mã QR"
@@ -138,9 +136,41 @@ function ManualEntry({
 }
 
 export function ScanTicketScreen({ route, navigation }: Props) {
-  const tripId = route.params?.tripId;
+  const driver = useCheckinScope();
+  if (!driver) return null;
+
+  const params = route.params;
+  const all = params?.mode === 'all' && !('tripId' in params);
+  if (!all && (params?.mode !== undefined || !validTripId(params?.tripId))) {
+    return <InlineNotice tone="error" message={selectTripAgain} />;
+  }
+
+  const summary = params.summary?.ma_chuyen === params.tripId ? params.summary : undefined;
+  const scope = all
+    ? 'Tất cả chuyến được phân công'
+    : summary
+      ? `Chuyến #${params.tripId} · ${formatDateTime(summary.thoi_gian_xuat_ben)}\n${summary.ten_tuyen} · ${summary.bien_so_xe}`
+      : `Chuyến #${params.tripId}`;
+
+  return (
+    <Scanner
+      key={driver + ':' + (params.tripId ?? 'all')}
+      tripId={params.tripId}
+      scope={scope}
+      navigation={navigation}
+    />
+  );
+}
+
+function Scanner({ tripId, scope, navigation }: {
+  tripId?: number;
+  scope: string;
+  navigation: Props['navigation'];
+}) {
+  const getSignal = useScreenRequest();
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
+  const [cameraError, setCameraError] = useState(false);
   const [manualMode, setManualMode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CheckinResult | null>(null);
@@ -148,37 +178,47 @@ export function ScanTicketScreen({ route, navigation }: Props) {
   const scanLocked = useRef(false);
 
   const checkIn = async (token: string) => {
-    if (submitting || !token) {
+    const signal = getSignal();
+    if (!signal || signal.aborted || scanLocked.current || !token) {
       return;
     }
 
+    scanLocked.current = true;
     setSubmitting(true);
     setError(null);
 
     try {
-      const checkin = await ticketsApi.checkIn(token);
+      const checkin = await ticketsApi.checkIn(
+        tripId === undefined ? { ma_qr: token } : { ma_qr: token, ma_chuyen: tripId },
+        signal,
+      );
+      if (signal.aborted) return;
+      if (tripId !== undefined && checkin.ve.ma_chuyen !== tripId) {
+        throw new Error('Vé không thuộc chuyến đang mở. Vui lòng kiểm tra lại chuyến.');
+      }
       setResult(checkin);
-      scanLocked.current = true;
       publishTicketCheckedIn({
         ma_chuyen: checkin.ve.ma_chuyen,
         ma_ve: checkin.ve.ma_ve,
       });
     } catch (checkinError) {
+      if (signal.aborted) return;
       setError(getErrorMessage(checkinError));
-      scanLocked.current = true;
+      scanLocked.current = !manualMode;
     } finally {
-      setSubmitting(false);
+      if (!signal.aborted) setSubmitting(false);
     }
   };
 
   const handleBarcode = (scan: BarcodeScanningResult) => {
-    if (scanLocked.current || submitting || manualMode) {
-      return;
-    }
-
-    scanLocked.current = true;
+    if (currentBarcode.current !== handleBarcode || manualMode || submitting) return;
     void checkIn(scan.data);
   };
+  const currentBarcode = useRef<typeof handleBarcode | null>(null);
+  useLayoutEffect(() => {
+    currentBarcode.current = handleBarcode;
+    return () => { currentBarcode.current = null; };
+  });
 
   const scanAgain = () => {
     setResult(null);
@@ -193,7 +233,7 @@ export function ScanTicketScreen({ route, navigation }: Props) {
 
   if (result) {
     return (
-      <Screen scroll contentContainerStyle={styles.resultScreen}>
+      <Screen scroll edges={['left', 'right', 'bottom']} contentContainerStyle={styles.resultScreen}>
         <ResultCard result={result} onScanAgain={scanAgain} onDone={() => navigation.goBack()} />
       </Screen>
     );
@@ -201,7 +241,8 @@ export function ScanTicketScreen({ route, navigation }: Props) {
 
   if (!permission.granted) {
     return (
-      <Screen scroll contentContainerStyle={styles.permissionScreen}>
+      <Screen scroll keyboardAvoiding edges={['left', 'right', 'bottom']} contentContainerStyle={styles.permissionScreen}>
+        <Text style={styles.permissionText}>{scope}</Text>
         <View style={styles.permissionIcon}>
           <Ionicons name="camera-outline" size={38} color={colors.brand} />
         </View>
@@ -223,7 +264,7 @@ export function ScanTicketScreen({ route, navigation }: Props) {
         />
 
         {manualMode ? (
-          <ManualEntry tripId={tripId} submitting={submitting} onSubmit={checkIn} />
+          <ManualEntry submitting={submitting} onSubmit={checkIn} />
         ) : null}
 
         {error ? <InlineNotice tone="error" message={error} /> : null}
@@ -233,20 +274,21 @@ export function ScanTicketScreen({ route, navigation }: Props) {
 
   return (
     <View style={styles.container}>
-      <CameraView
-        style={styles.camera}
-        facing="back"
-        enableTorch={torch}
-        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-        onBarcodeScanned={manualMode ? undefined : handleBarcode}
-      >
+      <View style={styles.camera}>
+        <CameraView
+          style={StyleSheet.absoluteFill}
+          facing="back"
+          enableTorch={torch}
+          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+          onBarcodeScanned={manualMode ? undefined : handleBarcode}
+          onMountError={() => setCameraError(true)}
+          onCameraReady={() => setCameraError(false)}
+        />
         <View style={styles.cameraOverlay}>
           <View style={styles.topBar}>
             <View style={styles.tripChip}>
               <Ionicons name="bus-outline" size={14} color={colors.white} />
-              <Text style={styles.tripChipText}>
-                {tripId ? `Chuyến #${tripId}` : 'Soát vé toàn bộ chuyến'}
-              </Text>
+              <Text style={styles.tripChipText}>{scope}</Text>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -258,60 +300,64 @@ export function ScanTicketScreen({ route, navigation }: Props) {
             </Pressable>
           </View>
 
-          <View style={styles.scanFrame}>
-            <View style={[styles.corner, styles.cornerTopLeft]} />
-            <View style={[styles.corner, styles.cornerTopRight]} />
-            <View style={[styles.corner, styles.cornerBottomLeft]} />
-            <View style={[styles.corner, styles.cornerBottomRight]} />
-          </View>
-
-          <Text style={styles.scanHint}>Đưa mã QR trên vé vào khung hình</Text>
+          {!manualMode && !cameraError ? (
+            <>
+              <View style={styles.scanFrame}>
+                <View style={[styles.corner, styles.cornerTopLeft]} />
+                <View style={[styles.corner, styles.cornerTopRight]} />
+                <View style={[styles.corner, styles.cornerBottomLeft]} />
+                <View style={[styles.corner, styles.cornerBottomRight]} />
+              </View>
+              <Text style={styles.scanHint}>Đưa mã QR trên vé vào khung hình</Text>
+            </>
+          ) : null}
         </View>
-      </CameraView>
+      </View>
 
-      <SafeAreaView edges={['bottom']} style={styles.bottomPanel}>
-        {error ? <InlineNotice tone="error" message={error} /> : null}
+      <ScrollView keyboardShouldPersistTaps="handled" style={styles.panelScroll}>
+        <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.bottomPanel}>
+          {cameraError ? (
+            <InlineNotice tone="error" message="Không mở được camera. Bạn có thể nhập mã vé thủ công." />
+          ) : null}
+          {error ? <InlineNotice tone="error" message={error} /> : null}
 
-        {submitting ? (
-          <View style={styles.submittingRow}>
-            <Ionicons name="sync-outline" size={18} color={colors.brand} />
-            <Text style={styles.submittingText}>Đang xác thực vé...</Text>
-          </View>
-        ) : null}
+          {submitting ? (
+            <View style={styles.submittingRow}>
+              <Ionicons name="sync-outline" size={18} color={colors.brand} />
+              <Text style={styles.submittingText}>Đang xác thực vé...</Text>
+            </View>
+          ) : null}
 
-        {manualMode ? (
-          <ManualEntry
-            tripId={tripId}
-            submitting={submitting}
-            onSubmit={async (token) => {
-              scanLocked.current = true;
-              await checkIn(token);
-            }}
-          />
-        ) : (
-          <>
-            <Text style={styles.bottomHint}>
-              Hệ thống tự động kiểm tra vé và ghi nhận hành khách lên xe.
-            </Text>
-            {error ? (
+          {manualMode ? (
+            <ManualEntry submitting={submitting} onSubmit={checkIn} />
+          ) : (
+            <>
+              <Text style={styles.bottomHint}>
+                Hệ thống tự động kiểm tra vé và ghi nhận hành khách lên xe.
+              </Text>
+              {error ? (
+                <Button
+                  title="Thử quét lại"
+                  disabled={submitting}
+                  onPress={() => {
+                    setError(null);
+                    scanLocked.current = false;
+                  }}
+                />
+              ) : null}
               <Button
-                title="Thử quét lại"
+                title="Nhập mã thủ công"
+                variant="secondary"
                 disabled={submitting}
                 onPress={() => {
-                  setError(null);
                   scanLocked.current = false;
+                  setManualMode(true);
                 }}
               />
-            ) : null}
-            <Button
-              title="Nhập mã thủ công"
-              variant="secondary"
-              disabled={submitting}
-              onPress={() => setManualMode(true)}
-            />
-          </>
-        )}
-      </SafeAreaView>
+            </>
+          )}
+        </SafeAreaView>
+      </ScrollView>
     </View>
   );
 }
@@ -323,6 +369,7 @@ const styles = StyleSheet.create({
   },
   camera: {
     flex: 1,
+    overflow: 'hidden',
   },
   cameraOverlay: {
     flex: 1,
@@ -333,25 +380,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: spacing.sm,
+    gap: spacing.sm,
   },
   tripChip: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    borderRadius: radius.pill,
+    backgroundColor: 'rgba(20,43,67,0.95)',
+    borderRadius: radius.md,
     paddingHorizontal: spacing.md,
-    paddingVertical: 6,
+    paddingVertical: spacing.sm,
   },
   tripChipText: {
+    flexShrink: 1,
     color: colors.white,
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: '700',
   },
   torchButton: {
-    width: 42,
-    height: 42,
+    width: 48,
+    height: 48,
     borderRadius: radius.pill,
     backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center',
@@ -359,9 +408,10 @@ const styles = StyleSheet.create({
   },
   scanFrame: {
     alignSelf: 'center',
+    flexShrink: 1,
     width: 250,
     height: 250,
-    marginVertical: spacing.xl,
+    marginVertical: spacing.md,
   },
   corner: {
     position: 'absolute',
@@ -407,18 +457,22 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     borderRadius: radius.pill,
     overflow: 'hidden',
-    marginBottom: spacing.xl,
+    textAlign: 'center',
+  },
+  panelScroll: {
+    flexGrow: 0,
+    maxHeight: '70%',
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
   },
   bottomPanel: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
     padding: spacing.lg,
     gap: spacing.md,
   },
   bottomHint: {
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
     textAlign: 'center',
   },
@@ -429,7 +483,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   submittingText: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '600',
     color: colors.brand,
   },
@@ -437,13 +491,13 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   manualTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
   },
   manualHint: {
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 21,
     color: colors.muted,
   },
   resultScreen: {
@@ -472,15 +526,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.warningSoft,
   },
   resultTitle: {
-    fontSize: 19,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
     textAlign: 'center',
     marginTop: spacing.sm,
   },
   resultSubtitle: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 16,
+    lineHeight: 22,
     color: colors.muted,
     textAlign: 'center',
   },
@@ -498,12 +552,13 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   resultLabel: {
-    fontSize: 12,
+    maxWidth: '40%',
+    fontSize: 15,
     color: colors.muted,
   },
   resultValue: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
     textAlign: 'right',
@@ -532,16 +587,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   permissionTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
     textAlign: 'center',
   },
   permissionText: {
-    fontSize: 13,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 22,
     color: colors.muted,
     textAlign: 'center',
     marginBottom: spacing.sm,
   },
 });
+

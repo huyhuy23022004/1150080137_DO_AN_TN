@@ -2,6 +2,7 @@ import {
   CheckCircleOutlined,
   DollarOutlined,
   DownloadOutlined,
+  FilePdfOutlined,
   FileTextOutlined,
   ProfileOutlined,
   ReloadOutlined,
@@ -75,7 +76,7 @@ interface RevenueTooltipProps {
   label?: string | number;
 }
 
-const CHART_Y_AXIS_WIDTH = 72;
+const CHART_Y_AXIS_WIDTH = 84;
 
 const FINANCE_TOOLTIP_ROWS = [
   {
@@ -119,7 +120,7 @@ function RevenueTooltip({ active, payload, label }: RevenueTooltipProps) {
         padding: '8px 12px',
       }}
     >
-      <div style={{ color: '#344054', fontSize: 12, marginBottom: 4 }}>{label}</div>
+      <div style={{ color: '#344054', fontSize: 15, marginBottom: 4 }}>{label}</div>
       <div style={{ color: '#101828', fontWeight: 600 }}>{formatCurrency(amount)}</div>
     </div>
   );
@@ -140,7 +141,7 @@ function FinanceTooltip({ active, payload, label }: RevenueTooltipProps) {
         padding: '8px 12px',
       }}
     >
-      <div style={{ color: '#344054', fontSize: 12, marginBottom: 6 }}>{label}</div>
+      <div style={{ color: '#344054', fontSize: 15, marginBottom: 6 }}>{label}</div>
       {FINANCE_TOOLTIP_ROWS.map((row) => {
         const entry = payload.find((item) => item.dataKey === row.dataKey);
         const rawValue = entry?.value;
@@ -153,7 +154,7 @@ function FinanceTooltip({ active, payload, label }: RevenueTooltipProps) {
               alignItems: 'center',
               gap: 6,
               marginTop: 4,
-              fontSize: 13,
+              fontSize: 15,
             }}
           >
             <span
@@ -211,7 +212,7 @@ function KpiCard({ title, value, icon, color, loading, emphasis = false }: KpiCa
           value={value}
           groupSeparator="."
           prefix={<span style={{ color }}>{icon}</span>}
-          valueStyle={{ color, fontSize: 24, fontWeight: 600 }}
+          valueStyle={{ color: emphasis ? color : 'var(--mb-ink)', fontSize: 24, fontWeight: 700 }}
         />
       )}
     </Card>
@@ -236,6 +237,7 @@ export function DashboardPage() {
   const [groupBy, setGroupBy] = useState<'day' | 'month' | 'year'>('day');
   const [branchId, setBranchId] = useState<number | undefined>();
   const [exporting, setExporting] = useState(false);
+  const [pdfExporting, setPdfExporting] = useState(false);
   const screens = Grid.useBreakpoint();
   const isCompactChart = !screens.md;
 
@@ -292,7 +294,7 @@ export function DashboardPage() {
       render: (_value, record) => (
         <div>
           <div style={{ fontWeight: 500 }}>{record.ten_tuyen}</div>
-          <Typography.Text style={{ color: '#475467', fontSize: 12 }}>
+          <Typography.Text style={{ color: '#475467', fontSize: 15 }}>
             {record.tinh_di} → {record.tinh_den}
           </Typography.Text>
         </div>
@@ -404,6 +406,19 @@ export function DashboardPage() {
     }
   }
 
+  async function handleExportPdf(): Promise<void> {
+    setPdfExporting(true);
+    try {
+      const file = await statisticsApi.exportPdf({ ...filters, group_by: groupBy });
+      downloadBlob(file.blob, file.filename);
+      message.success('Đã xuất báo cáo PDF');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Xuất PDF thất bại');
+    } finally {
+      setPdfExporting(false);
+    }
+  }
+
   function refetchAll(): void {
     void timeQuery.refetch();
     void financeQuery.refetch();
@@ -480,6 +495,13 @@ export function DashboardPage() {
             >
               Xuất Excel
             </Button>
+            <Button
+              icon={<FilePdfOutlined />}
+              loading={pdfExporting}
+              onClick={() => void handleExportPdf()}
+            >
+              Xuất PDF
+            </Button>
             <Button icon={<ReloadOutlined />} loading={isRefreshing} onClick={refetchAll}>
               Làm mới
             </Button>
@@ -552,12 +574,12 @@ export function DashboardPage() {
                 minTickGap={16}
                 tickLine={false}
                 axisLine={false}
-                fontSize={12}
+                fontSize={14}
               />
               <YAxis
                 tickLine={false}
                 axisLine={false}
-                fontSize={12}
+                fontSize={14}
                 width={CHART_Y_AXIS_WIDTH}
                 tickFormatter={(value: number) => formatCompactNumber(value)}
               />
@@ -595,13 +617,13 @@ export function DashboardPage() {
                 minTickGap={16}
                 tickLine={false}
                 axisLine={false}
-                fontSize={12}
+                fontSize={14}
               />
               <YAxis
                 allowDecimals={false}
                 tickLine={false}
                 axisLine={false}
-                fontSize={12}
+                fontSize={14}
                 width={CHART_Y_AXIS_WIDTH}
               />
               <Tooltip />
@@ -636,7 +658,7 @@ export function DashboardPage() {
                     type="number"
                     tickLine={false}
                     axisLine={false}
-                    fontSize={12}
+                    fontSize={14}
                     tickFormatter={(value: number) => formatCompactNumber(value)}
                   />
                   <YAxis
@@ -645,7 +667,7 @@ export function DashboardPage() {
                     width={isCompactChart ? 118 : 185}
                     tickLine={false}
                     axisLine={false}
-                    fontSize={12}
+                    fontSize={14}
                     tickFormatter={isCompactChart ? compactRouteLabel : shortRouteLabel}
                   />
                   <Tooltip
@@ -693,7 +715,7 @@ export function DashboardPage() {
                       type="number"
                       tickLine={false}
                       axisLine={false}
-                      fontSize={12}
+                      fontSize={14}
                       tickFormatter={(value: number) => formatCompactNumber(value)}
                     />
                     <YAxis
@@ -702,7 +724,7 @@ export function DashboardPage() {
                       width={isCompactChart ? 132 : 200}
                       tickLine={false}
                       axisLine={false}
-                      fontSize={12}
+                      fontSize={14}
                       tickFormatter={compactBranchLabel}
                     />
                     <Tooltip
@@ -800,17 +822,17 @@ export function DashboardPage() {
                 minTickGap={16}
                 tickLine={false}
                 axisLine={false}
-                fontSize={12}
+                fontSize={14}
               />
               <YAxis
                 tickLine={false}
                 axisLine={false}
-                fontSize={12}
+                fontSize={14}
                 width={CHART_Y_AXIS_WIDTH}
                 tickFormatter={(value: number) => formatCompactNumber(value)}
               />
               <Tooltip content={<FinanceTooltip />} />
-              <Legend wrapperStyle={{ fontSize: 12 }} iconType="rect" />
+              <Legend wrapperStyle={{ fontSize: 15 }} iconType="rect" />
               <Bar dataKey="loi_nhuan_truoc_thue" name="Lợi nhuận trước thuế" fill="#7a5af8" />
               <Bar dataKey="loi_nhuan_sau_thue" name="Lợi nhuận sau thuế" fill="#12b76a" />
             </BarChart>
@@ -848,3 +870,4 @@ export function DashboardPage() {
     </Space>
   );
 }
+

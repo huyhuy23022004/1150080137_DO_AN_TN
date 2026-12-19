@@ -209,6 +209,17 @@ if (corsOrigins.includes('*')) {
 const cookieDomain = readOptionalString('COOKIE_DOMAIN');
 const redisUrl = readOptionalString('REDIS_URL');
 const redisUrlUsesTls = redisUrl?.toLowerCase().startsWith('rediss://') ?? false;
+const dbSsl = readBool('DB_SSL', false);
+const redisTls = readBool('REDIS_TLS', false) || redisUrlUsesTls;
+const dbCaFile = process.env.DB_SSL_CA_FILE?.trim();
+const redisCaFile = process.env.REDIS_TLS_CA_FILE?.trim();
+
+if (dbCaFile !== undefined && !dbSsl) {
+  errors.push('DB_SSL_CA_FILE requires DB_SSL=true');
+}
+if (redisCaFile !== undefined && !redisTls) {
+  errors.push('REDIS_TLS_CA_FILE requires REDIS_TLS=true or a rediss:// URL');
+}
 
 if (errors.length > 0) {
   throw new Error(`Invalid environment configuration:\n- ${errors.join('\n- ')}`);
@@ -245,7 +256,8 @@ export const config = {
     connectionLimit: readInt('DB_CONNECTION_LIMIT', 10, 1, 100),
     queueLimit: readInt('DB_QUEUE_LIMIT', 0, 0, 10_000),
     timezone: readString('DB_TIMEZONE', 'Z'),
-    ssl: readBool('DB_SSL', false),
+    ssl: dbSsl,
+    caFile: dbCaFile,
   },
   redis: {
     url: redisUrl,
@@ -254,7 +266,8 @@ export const config = {
     password: readOptionalString('REDIS_PASSWORD'),
     db: readInt('REDIS_DB', 0, 0, 15),
     keyPrefix: readString('REDIS_KEY_PREFIX', 'mikey:'),
-    tls: readBool('REDIS_TLS', false) || redisUrlUsesTls,
+    tls: redisTls,
+    caFile: redisCaFile,
     maxRetries: readInt('REDIS_MAX_RETRIES', 10, 1, 100),
   },
   jwt: {

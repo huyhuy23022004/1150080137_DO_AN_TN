@@ -12,6 +12,13 @@ const BRANCH_SCOPED_ROLES: readonly RoleName[] = [
   ROLES.NHAN_VIEN_PHONG_VE,
 ];
 
+export const BRANCH_REQUIRED_ROLES: readonly RoleName[] = [
+  ROLES.QUAN_LY_CHI_NHANH,
+  ROLES.NHAN_VIEN_PHONG_VE,
+  ROLES.DIEU_HANH,
+  ROLES.TAI_XE,
+];
+
 export function isGlobalScopeRole(role: RoleName): boolean {
   return GLOBAL_ROLES.includes(role);
 }

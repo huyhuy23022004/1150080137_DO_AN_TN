@@ -1,3 +1,4 @@
+import { withTransaction } from '../../db/transaction';
 import Decimal from 'decimal.js';
 import { AppError } from '../../common/errors/AppError';
 import { ERROR_CODES } from '../../common/errors/error-codes';
@@ -219,7 +220,7 @@ export class PayrollService {
         rates,
       });
 
-      await this.repository.saveSalary({
+      const result = await this.repository.saveSalary({
         ma_nguoi_dung: user.ma_nguoi_dung,
         thang: filters.thang,
         nam: filters.nam,
@@ -238,6 +239,7 @@ export class PayrollService {
         thue_tncn: salary.thue_tncn,
         thuc_linh: salary.thuc_linh,
       });
+      if (result === 'locked') skippedLocked += 1;
     }
 
     return {
@@ -302,33 +304,35 @@ export class PayrollService {
   }
 
   public async markSalaryPaid(actor: PayrollActor, id: string): Promise<SalaryRecord> {
-    const salary = await this.repository.findSalaryById(id);
-    if (!salary) {
-      throw new AppError(
-        HTTP_STATUS.NOT_FOUND,
-        ERROR_CODES.VALIDATION_ERROR,
-        'Không tìm thấy bảng lương',
-      );
-    }
+    return withTransaction(async connection => {
+      const salary = await this.repository.findSalaryById(id, connection, true);
+      if (!salary) {
+        throw new AppError(
+          HTTP_STATUS.NOT_FOUND,
+          ERROR_CODES.VALIDATION_ERROR,
+          'Không tìm thấy bảng lương',
+        );
+      }
 
-    if (
-      BRANCH_BOUND_ROLES.includes(actor.ten_vai_tro) &&
-      salary.ma_chi_nhanh !== actor.ma_chi_nhanh
-    ) {
-      throw forbiddenError('Bạn chỉ được chi trả lương của chi nhánh mình');
-    }
+      if (
+        BRANCH_BOUND_ROLES.includes(actor.ten_vai_tro) &&
+        salary.ma_chi_nhanh !== actor.ma_chi_nhanh
+      ) {
+        throw forbiddenError('Bạn chỉ được chi trả lương của chi nhánh mình');
+      }
 
-    if (salary.trang_thai_chi_tra === 'DA_CHI') {
-      return salary;
-    }
+      if (salary.trang_thai_chi_tra === 'DA_CHI') {
+        return salary;
+      }
 
-    await this.repository.updateSalaryPaymentStatus(id, 'DA_CHI');
-    const updated = await this.repository.findSalaryById(id);
-    if (!updated) {
-      throw new Error('Salary was paid but could not be reloaded');
-    }
+      await this.repository.updateSalaryPaymentStatus(id, 'DA_CHI', connection);
+      const updated = await this.repository.findSalaryById(id, connection);
+      if (!updated) {
+        throw new Error('Salary was paid but could not be reloaded');
+      }
 
-    return updated;
+      return updated;
+    });
   }
 
   public async adjustSalary(
@@ -336,74 +340,76 @@ export class PayrollService {
     id: string,
     input: SalaryAdjustmentInput,
   ): Promise<SalaryRecord> {
-    const salary = await this.repository.findSalaryById(id);
-    if (!salary) {
-      throw new AppError(
-        HTTP_STATUS.NOT_FOUND,
-        ERROR_CODES.VALIDATION_ERROR,
-        'Không tìm thấy bảng lương',
-      );
-    }
+    return withTransaction(async connection => {
+      const salary = await this.repository.findSalaryById(id, connection, true);
+      if (!salary) {
+        throw new AppError(
+          HTTP_STATUS.NOT_FOUND,
+          ERROR_CODES.VALIDATION_ERROR,
+          'Không tìm thấy bảng lương',
+        );
+      }
 
-    if (
-      BRANCH_BOUND_ROLES.includes(actor.ten_vai_tro) &&
-      salary.ma_chi_nhanh !== actor.ma_chi_nhanh
-    ) {
-      throw forbiddenError('Bạn chỉ được điều chỉnh lương của chi nhánh mình');
-    }
+      if (
+        BRANCH_BOUND_ROLES.includes(actor.ten_vai_tro) &&
+        salary.ma_chi_nhanh !== actor.ma_chi_nhanh
+      ) {
+        throw forbiddenError('Bạn chỉ được điều chỉnh lương của chi nhánh mình');
+      }
 
-    if (salary.trang_thai_chi_tra === 'DA_CHI') {
-      throw new AppError(
-        HTTP_STATUS.CONFLICT,
-        ERROR_CODES.VALIDATION_ERROR,
-        'Bảng lương đã chi trả nên không thể điều chỉnh',
-      );
-    }
+      if (salary.trang_thai_chi_tra === 'DA_CHI') {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.VALIDATION_ERROR,
+          'Bảng lương đã chi trả nên không thể điều chỉnh',
+        );
+      }
 
-    if (
-      !Number.isFinite(input.phu_cap_them) ||
-      input.phu_cap_them < 0 ||
-      !Number.isFinite(input.khau_tru) ||
-      input.khau_tru < 0
-    ) {
-      throw validationError('Phụ cấp thêm và khấu trừ phải lớn hơn hoặc bằng 0');
-    }
+      if (
+        !Number.isFinite(input.phu_cap_them) ||
+        input.phu_cap_them < 0 ||
+        !Number.isFinite(input.khau_tru) ||
+        input.khau_tru < 0
+      ) {
+        throw validationError('Phụ cấp thêm và khấu trừ phải lớn hơn hoặc bằng 0');
+      }
 
-    if (input.ghi_chu && input.ghi_chu.length > 255) {
-      throw validationError('Ghi chú điều chỉnh tối đa 255 ký tự');
-    }
+      if (input.ghi_chu && input.ghi_chu.length > 255) {
+        throw validationError('Ghi chú điều chỉnh tối đa 255 ký tự');
+      }
 
-    const originalGross = new Decimal(salary.luong_co_ban)
-      .plus(salary.tien_luong_ca)
-      .plus(salary.phu_cap_chuyen)
-      .plus(salary.thuong_doanh_so);
-    const phuCapThem = new Decimal(input.phu_cap_them);
-    const khauTru = new Decimal(input.khau_tru);
-    const gross = originalGross.plus(phuCapThem);
-    const deduction = salary.ma_cau_hinh ? salary.giam_tru_tncn : PERSONAL_DEDUCTION;
-    const tax = calculatePersonalIncomeTax(gross, deduction);
-    const net = gross.minus(tax).minus(khauTru);
+      const originalGross = new Decimal(salary.luong_co_ban)
+        .plus(salary.tien_luong_ca)
+        .plus(salary.phu_cap_chuyen)
+        .plus(salary.thuong_doanh_so);
+      const phuCapThem = new Decimal(input.phu_cap_them);
+      const khauTru = new Decimal(input.khau_tru);
+      const gross = originalGross.plus(phuCapThem);
+      const deduction = salary.ma_cau_hinh ? salary.giam_tru_tncn : PERSONAL_DEDUCTION;
+      const tax = calculatePersonalIncomeTax(gross, deduction);
+      const net = gross.minus(tax).minus(khauTru);
 
-    if (net.lt(0)) {
-      throw validationError('Khấu trừ không được lớn hơn thu nhập sau thuế');
-    }
+      if (net.lt(0)) {
+        throw validationError('Khấu trừ không được lớn hơn thu nhập sau thuế');
+      }
 
-    await this.repository.updateSalaryAdjustment(id, {
-      phu_cap_them: phuCapThem.toFixed(2),
-      khau_tru: khauTru.toFixed(2),
-      tong_thu_nhap: gross.toFixed(2),
-      thue_tncn: tax.toFixed(2),
-      thuc_linh: net.toFixed(2),
-      ghi_chu: input.ghi_chu?.trim() || null,
-      nguoi_dieu_chinh: actor.ma_nguoi_dung ?? null,
+      await this.repository.updateSalaryAdjustment(id, {
+        phu_cap_them: phuCapThem.toFixed(2),
+        khau_tru: khauTru.toFixed(2),
+        tong_thu_nhap: gross.toFixed(2),
+        thue_tncn: tax.toFixed(2),
+        thuc_linh: net.toFixed(2),
+        ghi_chu: input.ghi_chu?.trim() || null,
+        nguoi_dieu_chinh: actor.ma_nguoi_dung ?? null,
+      }, connection);
+
+      const updated = await this.repository.findSalaryById(id, connection);
+      if (!updated) {
+        throw new Error('Salary was adjusted but could not be reloaded');
+      }
+
+      return updated;
     });
-
-    const updated = await this.repository.findSalaryById(id);
-    if (!updated) {
-      throw new Error('Salary was adjusted but could not be reloaded');
-    }
-
-    return updated;
   }
 
   private resolveFilters(actor: PayrollActor, query: PayrollQuery): PayrollFilters {

@@ -48,7 +48,6 @@ export function AccountQuickActions({ light = false }: AccountQuickActionsProps)
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Mở hồ sơ"
-        hitSlop={8}
         onPress={openProfile}
         style={({ pressed }) => [
           styles.button,
@@ -67,7 +66,6 @@ export function AccountQuickActions({ light = false }: AccountQuickActionsProps)
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Đăng xuất"
-          hitSlop={8}
           onPress={confirmLogout}
           style={({ pressed }) => [
             styles.button,
@@ -89,8 +87,8 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   button: {
-    width: 38,
-    height: 38,
+    width: 48,
+    height: 48,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',

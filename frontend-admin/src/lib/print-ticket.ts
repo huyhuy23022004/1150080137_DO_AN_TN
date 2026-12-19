@@ -37,18 +37,18 @@ export function printTicketQr(input: PrintTicketInput): boolean {
   <style>
     @page { size: 80mm auto; margin: 6mm; }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #101828; }
+    body { margin: 0; font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; color: #101828; }
     .ticket { width: 100%; max-width: 360px; margin: 0 auto; }
-    .brand { text-align: center; font-size: 20px; font-weight: 800; letter-spacing: .5px; }
-    .subtitle { text-align: center; font-size: 11px; color: #475467; margin-top: 2px; }
+    .brand { text-align: center; font-size: 22px; font-weight: 800; letter-spacing: .5px; }
+    .subtitle { text-align: center; font-size: 14px; color: #475467; margin-top: 2px; }
     .divider { border-top: 1px dashed #98a2b3; margin: 14px 0; }
     .qr { text-align: center; }
     .qr img { width: 190px; height: 190px; object-fit: contain; }
     .seat { text-align: center; font-size: 26px; font-weight: 800; margin: 4px 0 10px; }
-    .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin: 5px 0; }
-    .label { color: #475467; }
-    .value { font-weight: 700; text-align: right; overflow-wrap: anywhere; }
-    .footer { text-align: center; font-size: 10px; color: #475467; margin-top: 14px; line-height: 1.5; }
+    .row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; font-size: 16px; margin: 5px 0; }
+    .label { font-size: 14px; color: #475467; }
+    .value { margin-left: auto; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+    .footer { text-align: center; font-size: 14px; color: #475467; margin-top: 14px; line-height: 1.5; }
   </style>
 </head>
 <body>

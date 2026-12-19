@@ -7,6 +7,12 @@ import type {
 } from '@/types/booking';
 import { http } from '../http';
 
+export interface RefundRequest {
+  ly_do: string;
+  so_tien_hoan: number;
+  danh_sach_ma_ve: string[];
+}
+
 export const bookingsApi = {
   async list(filters: BookingListFilters): Promise<BookingListResult> {
     const response = await http.get<ApiEnvelope<BookingListItem[]>>('/bookings', {
@@ -45,8 +51,14 @@ export const bookingsApi = {
 
   async refund(
     id: string,
-    input: { ly_do: string; so_tien_hoan?: number; danh_sach_ma_ve?: string[] },
+    input: RefundRequest,
   ): Promise<BookingDetail> {
+    const ids = input.danh_sach_ma_ve;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 20 ||
+        ids.some(code => typeof code !== 'string' || !/^[1-9]\d{0,19}$/.test(code)) ||
+        new Set(ids).size !== ids.length) {
+      throw new Error('Danh sách mã vé hoàn không hợp lệ');
+    }
     const response = await http.post<ApiEnvelope<{ don_dat_ve: BookingDetail }>>(
       `/bookings/${id}/refund`,
       input,

@@ -74,7 +74,7 @@ export function RegisterScreen() {
 
   return (
     <Screen scroll keyboardAvoiding style={styles.screen} contentContainerStyle={styles.content}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <View style={styles.topRow}>
         <Pressable
           accessibilityRole="button"
@@ -83,11 +83,11 @@ export function RegisterScreen() {
           onPress={() => navigation.goBack()}
           style={styles.backButton}
         >
-          <Ionicons name="chevron-back" size={24} color={colors.white} />
+          <Ionicons name="chevron-back" size={24} color={colors.brand} />
         </Pressable>
       </View>
 
-      <BrandMark subtitle="Tạo tài khoản khách hàng mới" light />
+      <BrandMark subtitle="Tạo tài khoản khách hàng mới" />
 
       <View style={styles.card}>
         <View style={styles.heading}>
@@ -134,33 +134,32 @@ export function RegisterScreen() {
           testID="register-email"
         />
 
-        <View>
-          <TextField
-            label="Mật khẩu"
-            placeholder="Ít nhất 8 ký tự"
-            value={form.mat_khau}
-            onChangeText={(value) => updateField('mat_khau', value)}
-            secureTextEntry={!showPassword}
-            autoCapitalize="none"
-            autoComplete="new-password"
-            textContentType="newPassword"
-            error={fieldError('mat_khau')}
-            testID="register-password"
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-            hitSlop={10}
-            onPress={() => setShowPassword((value) => !value)}
-            style={styles.eyeButton}
-          >
-            <Ionicons
-              name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-              size={20}
-              color={colors.muted}
-            />
-          </Pressable>
-        </View>
+        <TextField
+          label="Mật khẩu"
+          placeholder="Ít nhất 8 ký tự"
+          value={form.mat_khau}
+          onChangeText={(value) => updateField('mat_khau', value)}
+          secureTextEntry={!showPassword}
+          autoCapitalize="none"
+          autoComplete="new-password"
+          textContentType="newPassword"
+          error={fieldError('mat_khau')}
+          testID="register-password"
+          trailing={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              onPress={() => setShowPassword((value) => !value)}
+              style={styles.eyeButton}
+            >
+              <Ionicons
+                name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                size={20}
+                color={colors.muted}
+              />
+            </Pressable>
+          }
+        />
 
         <TextField
           label="Xác nhận mật khẩu"
@@ -203,7 +202,7 @@ export function RegisterScreen() {
 
 const styles = StyleSheet.create({
   screen: {
-    backgroundColor: colors.brand,
+    backgroundColor: colors.background,
   },
   content: {
     paddingBottom: spacing.xxl,
@@ -214,10 +213,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   backButton: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -241,10 +240,10 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   eyeButton: {
-    position: 'absolute',
-    right: spacing.md,
-    top: 38,
-    padding: spacing.xs,
+    width: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   loginRow: {
     flexDirection: 'row',
@@ -257,7 +256,7 @@ const styles = StyleSheet.create({
     color: colors.muted,
   },
   loginLink: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.brand,
   },

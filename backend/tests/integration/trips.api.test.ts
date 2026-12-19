@@ -173,13 +173,20 @@ describe('Trips management API', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers['content-disposition']).toContain(
-      'Lich_su_chuyen_xe_Mikey_2026_11.xlsx',
+      'Lich_su_chuyen_xe_Mikey_2026-11.xlsx',
     );
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(Buffer.from(response.body as Buffer) as never);
     const sheet = workbook.getWorksheet('Lich su chuyen xe');
+    expect(sheet?.getCell('A2').value).toContain('Kỳ báo cáo: 2026-11');
     expect(sheet?.getCell('B3').value).toBe('Mã chuyến');
     expect(sheet?.getCell('M4').value).toBe('Tự động hủy do quá giờ xuất bến');
     expect(sheet?.getCell('K5').value).toBe(640000);
+    expect(sheet?.getColumn(1).width).toBe(7);
+    expect(sheet?.getColumn(2).width).toBe(12);
+    expect(sheet?.getColumn(4).width).toBe(16);
+    expect(sheet?.getColumn(7).width).toBe(18);
+    expect(sheet?.getColumn(11).width).toBe(22);
+    expect(sheet?.getColumn(13).width).toBe(36);
   });
 });

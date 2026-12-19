@@ -1,3 +1,4 @@
+import { SessionAccess } from './modules/auth/session-access';
 import { config } from './config/env';
 import { redis } from './config/redis';
 import { RedisOrderCodeGenerator } from './utils/code-generator';
@@ -37,7 +38,10 @@ import { VehicleTypeService } from './modules/vehicle-types/vehicle-types.servic
 import { VehicleRepository } from './modules/vehicles/vehicles.repository';
 import { VehicleService } from './modules/vehicles/vehicles.service';
 
+export const authRepository = new AuthRepository();
+export const sessionAccess = new SessionAccess(redis, authRepository, config.jwt.refreshTtlSeconds);
 export const tokenService = new TokenService({
+  resolveAccess: (claims) => sessionAccess.authorize(claims),
   accessSecret: config.jwt.accessSecret,
   refreshSecret: config.jwt.refreshSecret,
   accessTtlSeconds: config.jwt.accessTtlSeconds,
@@ -47,7 +51,6 @@ export const tokenService = new TokenService({
 });
 
 export const passwordService = new PasswordService(config.security.saltRounds);
-export const authRepository = new AuthRepository();
 export const refreshTokenStore = new RedisRefreshTokenStore(redis);
 export const loginAttemptTracker = new RedisLoginAttemptTracker(
   redis,
@@ -70,6 +73,7 @@ export const passwordResetService = new PasswordResetService({
 });
 
 export const authService = new AuthService({
+  sessions: sessionAccess,
   repository: authRepository,
   refreshTokenStore,
   loginAttemptTracker,
@@ -82,7 +86,6 @@ export const vehicleTypeRepository = new VehicleTypeRepository();
 export const vehicleTypeService = new VehicleTypeService(vehicleTypeRepository);
 
 export const vehicleRepository = new VehicleRepository();
-export const vehicleService = new VehicleService(vehicleRepository);
 
 export const routeRepository = new RouteRepository();
 export const routeService = new RouteService(routeRepository);
@@ -91,7 +94,7 @@ export const branchRepository = new BranchRepository();
 export const branchService = new BranchService(branchRepository);
 
 export const userRepository = new UserRepository();
-export const userService = new UserService(userRepository, passwordService);
+export const userService = new UserService(userRepository, passwordService, sessionAccess);
 
 export const tripRepository = new TripRepository();
 export const seatLockStore = new RedisSeatLockStore(redis);
@@ -105,6 +108,7 @@ export const seatLockService = new SeatLockService({
   tripBookingCloseMinutes: config.booking.tripBookingCloseMinutes,
   mirrorEnabled: config.seatLock.mirrorEnabled,
 });
+export const vehicleService = new VehicleService(vehicleRepository, tripRepository, seatLockService);
 export const tripService = new TripService(tripRepository, seatLockService);
 
 export const bookingRepository = new BookingRepository();

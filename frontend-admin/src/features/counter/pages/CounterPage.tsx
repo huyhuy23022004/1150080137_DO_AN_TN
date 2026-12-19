@@ -13,7 +13,6 @@ import {
   Card,
   Col,
   DatePicker,
-  Divider,
   Empty,
   Form,
   Input,
@@ -28,17 +27,22 @@ import {
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError } from '@/api/http';
+import { sessionSignal } from '@/api/session';
 import { PageHeader } from '@/components/common/PageHeader';
 import { QueryErrorAlert } from '@/components/common/QueryErrorAlert';
-import { formatCurrency, formatTime } from '@/lib/format';
+import { formatCurrency, formatDate, formatTime } from '@/lib/format';
 import { calculateSeatPrice, seatTypeLabel } from '@/lib/ticket-pricing';
 import { holdSeats, releaseSeats, extendSeats } from '@/lib/socket';
 import { useRouteOptions } from '@/features/routes/hooks';
 import type { PaymentMethod } from '@/types/booking';
-import type { CounterSeat, CounterSeatMap, CreateCounterBookingResult } from '@/types/counter';
+import type {
+  CounterSeat, CounterSeatMap, CreateCounterBookingInput, CreateCounterBookingResult,
+} from '@/types/counter';
 import type { RouteStop } from '@/types/route';
 import { TicketQrList } from '@/features/orders/TicketQrList';
 import { SeatMapBoard } from '../SeatMapBoard';
+import { useBookingWindow } from '../useBookingWindow';
 import {
   useCounterQuote,
   useCounterSeatMap,
@@ -56,7 +60,28 @@ interface CounterFormValues {
   phuong_thuc_thanh_toan: PaymentMethod;
 }
 
+interface CounterBookingAttempt {
+  input: CreateCounterBookingInput;
+  key: string;
+  session: AbortSignal;
+  sending: boolean;
+}
+
 const MAX_SEATS = 5;
+
+function bookingFingerprint(input: CreateCounterBookingInput): string {
+  return JSON.stringify({
+    ...input,
+    danh_sach_ghe: [...input.danh_sach_ghe].sort(),
+    hold_ids: Object.fromEntries(
+      Object.entries(input.hold_ids ?? {}).sort(([left], [right]) => left.localeCompare(right)),
+    ),
+  });
+}
+
+function isBookingInputError(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 422 && error.code === 'VALIDATION_ERROR';
+}
 
 function createOwnerRef(): string {
   return `counter_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
@@ -77,6 +102,21 @@ function dropoffStops(stops: RouteStop[]): RouteStop[] {
   return result.length > 0 ? result : stops;
 }
 
+// Đồng hồ hiển thị chỉ đọc hạn sớm nhất mà sơ đồ đã nhận từ máy chủ.
+function HoldTime({ expiresAt }: { expiresAt: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+  return (
+    <span className="counter-hold-time" role="timer">
+      <ClockCircleOutlined /> Còn {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+    </span>
+  );
+}
+
 export function CounterPage() {
   const { message } = App.useApp();
   const [form] = Form.useForm<CounterFormValues>();
@@ -88,7 +128,12 @@ export function CounterPage() {
   const [canExtend, setCanExtend] = useState(false);
   const [extending, setExtending] = useState(false);
   const [result, setResult] = useState<CreateCounterBookingResult | null>(null);
+  const [needsReview, setNeedsReview] = useState(false);
+  const [confirmNewBooking, setConfirmNewBooking] = useState(false);
+  const attemptRef = useRef<CounterBookingAttempt | null>(null);
+  const session = sessionSignal();
   const ownerRef = useRef(createOwnerRef());
+  const holdIds = useRef<Record<string, string>>({});
   const selectedRef = useRef(selectedSeats);
   const tripRef = useRef(tripId);
   selectedRef.current = selectedSeats;
@@ -102,12 +147,21 @@ export function CounterPage() {
   const tripsQuery = useCounterTrips(tripFilters);
   const tripDetailQuery = useCounterTripDetail(tripId);
   const seatMapQuery = useCounterSeatMap(tripId, {
+    selectedSeats: () => selectedRef.current,
+    onHoldChanged: (seat, id) => {
+      if (holdIds.current[seat] && holdIds.current[seat] !== id) {
+        delete holdIds.current[seat];
+        setSelectedSeats((previous) => previous.filter((code) => code !== seat));
+      }
+    },
     onSeatsReleased: (seats) => {
       const released = new Set(seats);
+      for (const seat of seats) delete holdIds.current[seat];
       setSelectedSeats((previous) => previous.filter((seat) => !released.has(seat)));
     },
     onSeatsBooked: (event) => {
       const booked = new Set(event.danh_sach_ghe);
+      for (const seat of booked) delete holdIds.current[seat];
       setSelectedSeats((previous) => previous.filter((seat) => !booked.has(seat)));
     },
   });
@@ -118,6 +172,18 @@ export function CounterPage() {
   const stops = tripDetailQuery.data?.diem_dung ?? [];
   const selectedTrip = trips.find((trip) => trip.ma_chuyen === tripId);
   const seatMap: CounterSeatMap | null = seatMapQuery.data ?? null;
+  const earliestExpiry = Math.min(
+    ...(seatMap?.ghe ?? [])
+      .filter((seat) => selectedSeats.includes(seat.ky_hieu_ghe) && seat.expires_at)
+      .map((seat) => Date.parse(seat.expires_at!))
+      .filter(Number.isFinite),
+  );
+  const sale = useBookingWindow(
+    seatMap?.booking_window ?? tripDetailQuery.data?.booking_window ?? selectedTrip?.booking_window,
+  );
+  const saleWarning = tripId && seatMap ? sale.reason ?? (
+    !selectedSeats.length && seatMap.so_ghe_trong <= 0 ? 'Chuyến xe hiện đã hết ghế trống.' : null
+  ) : null;
   const quoteSeatByCode = new Map(
     (quoteQuery.data?.danh_sach_ghe ?? []).map((seat) => [seat.ky_hieu_ghe, seat]),
   );
@@ -163,8 +229,9 @@ export function CounterPage() {
 
   useEffect(() => {
     return () => {
+      attemptRef.current = null;
       if (tripRef.current && selectedRef.current.length > 0) {
-        void releaseSeats(tripRef.current, selectedRef.current, ownerRef.current).catch(
+        void releaseSeats(tripRef.current, selectedRef.current, ownerRef.current, holdIds.current).catch(
           () => undefined,
         );
       }
@@ -173,12 +240,13 @@ export function CounterPage() {
 
   function detachTrip(): void {
     if (tripId && selectedSeats.length > 0) {
-      void releaseSeats(tripId, selectedSeats, ownerRef.current).catch(() => undefined);
+      void releaseSeats(tripId, selectedSeats, ownerRef.current, holdIds.current).catch(() => undefined);
     }
 
     setSelectedSeats([]);
     setTripId(null);
     ownerRef.current = createOwnerRef();
+    holdIds.current = {};
     form.resetFields(['ma_diem_don', 'ma_diem_tra']);
   }
 
@@ -198,14 +266,20 @@ export function CounterPage() {
 
     if (selectedSeats.includes(seat.ky_hieu_ghe)) {
       setSelectedSeats((previous) => previous.filter((code) => code !== seat.ky_hieu_ghe));
-      releaseSeats(tripId, [seat.ky_hieu_ghe], ownerRef.current).catch(() => {
-        message.warning('Không thể nhả ghế, hệ thống sẽ tự đồng bộ lại');
-        void seatMapQuery.refresh();
-      });
+      const code = seat.ky_hieu_ghe;
+      releaseSeats(tripId, [code], ownerRef.current, { ...holdIds.current })
+        .then((released) => {
+          if (!released.includes(code)) void seatMapQuery.refresh();
+        })
+        .catch(() => {
+          message.warning('Không thể nhả ghế, hệ thống sẽ tự đồng bộ lại');
+          void seatMapQuery.refresh();
+        });
+      delete holdIds.current[code];
       return;
     }
 
-    if (seat.trang_thai !== 'TRONG') {
+    if (sale.isClosed() || seat.trang_thai !== 'TRONG') {
       return;
     }
 
@@ -217,7 +291,16 @@ export function CounterPage() {
     setHoldingSeat(seat.ky_hieu_ghe);
 
     try {
-      const held = await holdSeats(tripId, [seat.ky_hieu_ghe], ownerRef.current);
+      const owner = ownerRef.current;
+      const session = sessionSignal();
+      const held = await holdSeats(tripId, [seat.ky_hieu_ghe], owner);
+      if (session.aborted) return;
+      if (owner !== ownerRef.current) {
+        await releaseSeats(tripId, [seat.ky_hieu_ghe], owner,
+          held.hold_id ? { [seat.ky_hieu_ghe]: held.hold_id } : {});
+        return;
+      }
+      if (held.hold_id) holdIds.current[seat.ky_hieu_ghe] = held.hold_id;
       setSelectedSeats((previous) => [...previous, seat.ky_hieu_ghe]);
       setCanExtend(held.can_extend);
     } catch (error) {
@@ -229,7 +312,7 @@ export function CounterPage() {
   }
 
   async function extendHold(): Promise<void> {
-    if (!tripId || !canExtend || extending) {
+    if (!tripId || !canExtend || extending || sale.isClosed()) {
       return;
     }
 
@@ -248,46 +331,101 @@ export function CounterPage() {
     }
   }
 
+  function finishReview(): void {
+    if (session.aborted || attemptRef.current?.sending) return;
+    attemptRef.current = null;
+    setNeedsReview(false);
+    setConfirmNewBooking(false);
+    createBooking.reset();
+  }
+
   async function submitBooking(values: CounterFormValues): Promise<void> {
-    if (!tripId || selectedSeats.length === 0) {
+    const previous = attemptRef.current;
+    if (session.aborted || previous?.sending) return;
+
+    const seats = selectedRef.current;
+    if (!tripId || seats.length === 0 || sale.isClosed()) {
       message.warning('Vui lòng chọn chuyến xe và ghế trước khi tạo đơn');
       return;
     }
 
+    const input: CreateCounterBookingInput = {
+      ma_chuyen: tripId,
+      danh_sach_ghe: [...seats],
+      owner_ref: ownerRef.current,
+      hold_ids: { ...holdIds.current },
+      ma_diem_don: values.ma_diem_don,
+      ma_diem_tra: values.ma_diem_tra,
+      ...(values.ho_ten_khach?.trim() ? { ho_ten_khach: values.ho_ten_khach.trim() } : {}),
+      ...(values.so_dien_thoai_khach?.trim()
+        ? { so_dien_thoai_khach: values.so_dien_thoai_khach.trim() }
+        : {}),
+      ...(values.email_khach?.trim() ? { email_khach: values.email_khach.trim() } : {}),
+      phuong_thuc_thanh_toan: values.phuong_thuc_thanh_toan,
+    };
+
+    if (previous && (
+      previous.session !== session ||
+      !seats.every((seat) => Boolean(input.hold_ids?.[seat])) ||
+      bookingFingerprint(previous.input) !== bookingFingerprint(input)
+    )) {
+      message.warning('Hãy đối chiếu lượt bán trước khi bắt đầu giao dịch khác.');
+      return;
+    }
+
+    const attempt = previous ?? {
+      input, key: idempotencyKey(tripId), session, sending: false,
+    };
+    attempt.sending = true;
+    attemptRef.current = attempt;
+
     try {
       const created = await createBooking.mutateAsync({
-        input: {
-          ma_chuyen: tripId,
-          danh_sach_ghe: selectedSeats,
-          owner_ref: ownerRef.current,
-          ma_diem_don: values.ma_diem_don,
-          ma_diem_tra: values.ma_diem_tra,
-          ...(values.ho_ten_khach?.trim() ? { ho_ten_khach: values.ho_ten_khach.trim() } : {}),
-          ...(values.so_dien_thoai_khach?.trim()
-            ? { so_dien_thoai_khach: values.so_dien_thoai_khach.trim() }
-            : {}),
-          ...(values.email_khach?.trim() ? { email_khach: values.email_khach.trim() } : {}),
-          phuong_thuc_thanh_toan: values.phuong_thuc_thanh_toan,
-        },
-        idempotencyKey: idempotencyKey(tripId),
+        input: attempt.input,
+        idempotencyKey: attempt.key,
       });
+      if (session.aborted || attemptRef.current !== attempt) return;
 
+      const order = created?.don_dat_ve;
+      if (
+        !order || typeof order.ma_don_ve !== 'string' ||
+        !/^[1-9]\d*$/.test(order.ma_don_ve) || !order.ma_dinh_danh_don?.trim() ||
+        !Array.isArray(order.chi_tiet_ve)
+      ) {
+        setNeedsReview(true);
+        return;
+      }
+
+      attemptRef.current = null;
+      setNeedsReview(false);
+      setConfirmNewBooking(false);
+      selectedRef.current = [];
       setSelectedSeats([]);
+      holdIds.current = {};
       form.resetFields(['ho_ten_khach', 'so_dien_thoai_khach', 'email_khach']);
       setResult(created);
       setCanExtend(false);
       void seatMapQuery.refresh();
       message.success('Tạo đơn đặt vé thành công');
     } catch (error) {
-      message.error(error instanceof Error ? error.message : 'Không thể tạo đơn đặt vé');
+      if (session.aborted || attemptRef.current !== attempt) return;
+
+      // Chỉ lỗi kiểm tra dữ liệu của lần đầu mới xác nhận lượt này chưa ghi đơn.
+      if (!previous && isBookingInputError(error)) {
+        attemptRef.current = null;
+        message.error(error.message);
+      } else {
+        setNeedsReview(true);
+      }
+    } finally {
+      attempt.sending = false;
     }
   }
 
   return (
-    <div>
+    <div className="counter-page">
       <PageHeader
-        title="Phòng vé"
-        description="Bán vé tại quầy, giữ ghế realtime và xác nhận thanh toán tiền mặt ngay."
+        title={selectedTrip ? `Phòng vé · ${selectedTrip.ten_tuyen}` : 'Phòng vé'}
         extra={
           <Tag
             icon={seatMapQuery.connected ? <WifiOutlined /> : <DisconnectOutlined />}
@@ -298,8 +436,23 @@ export function CounterPage() {
         }
       />
 
-      <Row gutter={[16, 16]}>
-        <Col xs={24} xl={16}>
+      {needsReview ? (
+        <Alert
+          type="warning"
+          showIcon
+          message="Chưa xác định được kết quả bán vé"
+          description="Hãy kiểm tra mục Đơn vé trong phạm vi chi nhánh. Đối chiếu chuyến, ghế, giờ bán và số tiền trước khi thu tiền hoặc tạo đơn mới. Bạn có thể chủ động gửi lại khi form còn nguyên và lượt giữ ban đầu vẫn hợp lệ."
+          action={
+            <Button disabled={createBooking.isPending} onClick={() => setConfirmNewBooking(true)}>
+              Đã đối chiếu, bắt đầu lượt mới
+            </Button>
+          }
+          style={{ marginBottom: 16 }}
+        />
+      ) : null}
+
+      <div className="counter-workspace">
+        <section>
           <Card
             title={
               <Space>
@@ -319,16 +472,18 @@ export function CounterPage() {
               </Button>
             }
           >
-            <Row gutter={[12, 12]}>
-              <Col xs={24} md={9}>
+            <Row gutter={[12, 12]} className="counter-filters">
+              <Col xs={24} md={7}>
                 <Typography.Text type="secondary">Tuyến đường</Typography.Text>
                 <Select
                   allowClear
                   showSearch
                   optionFilterProp="label"
                   placeholder="Chọn tuyến"
+                  aria-label="Tuyến đường"
                   style={{ width: '100%' }}
                   loading={routesQuery.isLoading}
+                  disabled={createBooking.isPending}
                   value={routeId}
                   onChange={(value) => {
                     detachTrip();
@@ -343,10 +498,12 @@ export function CounterPage() {
               <Col xs={24} md={7}>
                 <Typography.Text type="secondary">Ngày đi</Typography.Text>
                 <DatePicker
+                  aria-label="Ngày đi"
                   allowClear={false}
                   style={{ width: '100%' }}
                   format="DD/MM/YYYY"
                   value={travelDate}
+                  disabled={createBooking.isPending}
                   disabledDate={(current) => current.isBefore(dayjs().startOf('day'))}
                   onChange={(value) => {
                     if (value) {
@@ -356,15 +513,20 @@ export function CounterPage() {
                   }}
                 />
               </Col>
-              <Col xs={24} md={8}>
+              <Col xs={24} md={10}>
                 <Typography.Text type="secondary">Chuyến xe</Typography.Text>
                 <Select
                   showSearch
                   optionFilterProp="label"
                   placeholder={trips.length ? 'Chọn chuyến' : 'Không có chuyến sẵn bán'}
+                  aria-label="Chuyến xe"
                   style={{ width: '100%' }}
                   loading={tripsQuery.isLoading}
+                  disabled={createBooking.isPending}
                   value={tripId ?? undefined}
+                  labelRender={({ label }) =>
+                    selectedTrip ? `${formatTime(selectedTrip.thoi_gian_xuat_ben)} · ${selectedTrip.ten_tuyen}` : label
+                  }
                   onChange={changeTrip}
                   options={trips.map((trip) => ({
                     value: trip.ma_chuyen,
@@ -404,21 +566,35 @@ export function CounterPage() {
               />
             ) : null}
 
-            <Divider />
+            {saleWarning ? (
+              <Alert style={{ marginTop: 16 }} type="warning" showIcon message={saleWarning} />
+            ) : null}
+
+            {selectedTrip && (
+              <div className="counter-trip-summary">
+                <strong>{formatTime(selectedTrip.thoi_gian_xuat_ben)}</strong>
+                <span>{formatDate(selectedTrip.thoi_gian_xuat_ben)}</span>
+                <span>{selectedTrip.bien_so_xe} · {selectedTrip.ten_loai_xe}</span>
+              </div>
+            )}
 
             <Spin spinning={seatMapQuery.isFetching || Boolean(holdingSeat)}>
               <SeatMapBoard
                 seatMap={seatMap}
                 selected={selectedSeats}
                 disabled={createBooking.isPending}
+                blockNewHolds={Boolean(sale.reason)}
                 onToggle={(seat) => void toggleSeat(seat)}
               />
             </Spin>
           </Card>
-        </Col>
+        </section>
 
-        <Col xs={24} xl={8}>
-          <Card title="Thông tin đặt vé">
+        <section>
+          <Card
+            title="Thông tin đặt vé"
+            extra={Number.isFinite(earliestExpiry) && <HoldTime expiresAt={earliestExpiry} />}
+          >
             {!tripId ? (
               <Empty description="Chọn chuyến xe để bắt đầu bán vé" />
             ) : (
@@ -428,42 +604,34 @@ export function CounterPage() {
                 initialValues={{ phuong_thuc_thanh_toan: 'TIEN_MAT' }}
                 onFinish={(values) => void submitBooking(values)}
               >
-                {selectedTrip ? (
-                  <div className="counter-trip-summary">
-                    <Typography.Text strong>{selectedTrip.ten_tuyen}</Typography.Text>
-                    <Typography.Text type="secondary">
-                      {formatTime(selectedTrip.thoi_gian_xuat_ben)} · {selectedTrip.bien_so_xe} ·{' '}
-                      {selectedTrip.ten_loai_xe}
-                    </Typography.Text>
-                  </div>
-                ) : null}
+                <div className="counter-quote-breakdown">
+                  {selectedSeats.length === 0 && (
+                    <Typography.Text type="secondary">Chưa chọn ghế</Typography.Text>
+                  )}
+                  {selectedSeats.map((seat) => (
+                    <div key={seat} className="counter-quote-row">
+                      <span>{seat} · {seatTypeLabel(seatTypeFor(seat))}</span>
+                      <span>{formatCurrency(seatPriceFor(seat))}</span>
+                    </div>
+                  ))}
+                </div>
 
-                <div className="counter-selected-seats">
-                  <Typography.Text type="secondary">Ghế đã chọn</Typography.Text>
-                  <div>
-                    {selectedSeats.length === 0 ? (
-                      <Typography.Text type="secondary">Chưa chọn ghế</Typography.Text>
-                    ) : (
-                      selectedSeats.map((seat) => {
-                        const seatType = seatTypeFor(seat);
-
-                        return (
-                          <Tag key={seat} color={seatType === 'VIP' ? 'gold' : 'blue'}>
-                            {seat} · {seatTypeLabel(seatType)} ·{' '}
-                            {formatCurrency(seatPriceFor(seat))}
-                          </Tag>
-                        );
-                      })
-                    )}
-                  </div>
+                <div className="counter-quote">
+                  <span>Tạm tính{selectedSeats.length ? ` · ${selectedSeats.length} ghế` : ''}</span>
+                  <strong>
+                    {quoteQuery.isFetching
+                      ? 'Đang tính...'
+                      : formatCurrency(quoteQuery.data?.tong_tien ?? 0)}
+                  </strong>
                 </div>
 
                 {selectedSeats.length > 0 ? (
                   <Button
                     block
+                    className="counter-extend"
                     icon={<ClockCircleOutlined />}
                     loading={extending}
-                    disabled={!canExtend}
+                    disabled={!canExtend || Boolean(sale.reason)}
                     onClick={() => {
                       void extendHold();
                     }}
@@ -476,45 +644,25 @@ export function CounterPage() {
                   <QueryErrorAlert error={quoteQuery.error} title="Không thể báo giá" />
                 ) : null}
 
-                {quoteQuery.data ? (
-                  <div className="counter-quote-breakdown">
-                    {quoteQuery.data.danh_sach_ghe.map((seat) => (
-                      <div key={seat.ky_hieu_ghe} className="counter-quote-row">
-                        <span>
-                          {seat.ky_hieu_ghe} · {seatTypeLabel(seat.loai_cho)}
-                        </span>
-                        <span>{formatCurrency(seat.gia_ve)}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-
-                <div className="counter-quote">
-                  <span>Tạm tính</span>
-                  <strong>
-                    {quoteQuery.isFetching
-                      ? 'Đang tính...'
-                      : formatCurrency(quoteQuery.data?.tong_tien ?? 0)}
-                  </strong>
+                <div className="counter-customer">
+                  <Form.Item
+                    name="ho_ten_khach"
+                    label="Họ tên khách"
+                    rules={[{ required: true, message: 'Vui lòng nhập họ tên khách' }]}
+                  >
+                    <Input maxLength={100} placeholder="Nguyễn Văn A" />
+                  </Form.Item>
+                  <Form.Item
+                    name="so_dien_thoai_khach"
+                    label="Số điện thoại"
+                    rules={[
+                      { required: true, message: 'Vui lòng nhập số điện thoại' },
+                      { pattern: /^0\d{9,10}$/, message: 'Số điện thoại không hợp lệ' },
+                    ]}
+                  >
+                    <Input maxLength={11} placeholder="0901234567" />
+                  </Form.Item>
                 </div>
-
-                <Form.Item
-                  name="ho_ten_khach"
-                  label="Họ tên khách"
-                  rules={[{ required: true, message: 'Vui lòng nhập họ tên khách' }]}
-                >
-                  <Input maxLength={100} placeholder="Nguyễn Văn A" />
-                </Form.Item>
-                <Form.Item
-                  name="so_dien_thoai_khach"
-                  label="Số điện thoại"
-                  rules={[
-                    { required: true, message: 'Vui lòng nhập số điện thoại' },
-                    { pattern: /^0\d{9,10}$/, message: 'Số điện thoại không hợp lệ' },
-                  ]}
-                >
-                  <Input maxLength={11} placeholder="0901234567" />
-                </Form.Item>
                 <Form.Item
                   name="email_khach"
                   label="Email (không bắt buộc)"
@@ -567,7 +715,7 @@ export function CounterPage() {
                   </Radio.Group>
                 </Form.Item>
 
-                {createBooking.error ? (
+                {!needsReview && isBookingInputError(createBooking.error) ? (
                   <QueryErrorAlert error={createBooking.error} title="Không thể tạo đơn" />
                 ) : null}
 
@@ -578,18 +726,32 @@ export function CounterPage() {
                   size="large"
                   icon={<CheckCircleOutlined />}
                   loading={createBooking.isPending}
-                  disabled={selectedSeats.length === 0 || seatMapQuery.isFetching}
+                  disabled={selectedSeats.length === 0 || seatMapQuery.isFetching || Boolean(sale.reason)}
                 >
                   Xác nhận tạo đơn
                 </Button>
                 <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>
-                  Thanh toán tiền mặt bởi nhân viên được ghi nhận đã thanh toán ngay khi tạo đơn.
+                  Đơn tiền mặt được ghi nhận đã thanh toán ngay khi tạo.
                 </Typography.Paragraph>
               </Form>
             )}
           </Card>
-        </Col>
-      </Row>
+        </section>
+      </div>
+
+      {confirmNewBooking ? (
+        <Modal
+          open
+          title="Bắt đầu lượt bán mới"
+          okText="Bắt đầu lượt mới"
+          cancelText="Quay lại"
+          onOk={finishReview}
+          onCancel={() => setConfirmNewBooking(false)}
+        >
+          Chỉ xác nhận khi đã đối chiếu kết quả lượt bán trước trong mục Đơn vé.
+          Xác nhận này không gửi đơn hoặc thu tiền.
+        </Modal>
+      ) : null}
 
       <Modal
         open={Boolean(result)}

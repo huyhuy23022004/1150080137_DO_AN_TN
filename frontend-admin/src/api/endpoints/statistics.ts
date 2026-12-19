@@ -63,4 +63,24 @@ export const statisticsApi = {
       ),
     };
   },
+
+  async exportPdf(filters: RevenueTimeFilters): Promise<DownloadedFile> {
+    const response = await http.get<Blob>('/reports/export-pdf', {
+      params: {
+        groupBy: filters.group_by,
+        from: filters.tu_ngay,
+        to: filters.den_ngay,
+        ...(filters.ma_chi_nhanh ? { ma_chi_nhanh: filters.ma_chi_nhanh } : {}),
+      },
+      responseType: 'blob',
+    });
+
+    return {
+      blob: response.data,
+      filename: filenameFromDisposition(
+        response.headers['content-disposition'],
+        'Bao_cao_thong_ke_Mikey.pdf',
+      ),
+    };
+  },
 };

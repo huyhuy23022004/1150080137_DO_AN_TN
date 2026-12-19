@@ -142,7 +142,7 @@ export function BookingDetailScreen({ route, navigation }: Props) {
   const seats = booking.chi_tiet_ve.map((ticket) => ticket.ky_hieu_ghe);
 
   return (
-    <Screen scroll contentContainerStyle={styles.content}>
+    <Screen scroll edges={['left', 'right', 'bottom']} contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <View style={[styles.statusPill, { backgroundColor: tone.background }]}>
           <Text style={[styles.statusText, { color: tone.foreground }]}>
@@ -153,7 +153,7 @@ export function BookingDetailScreen({ route, navigation }: Props) {
         <Text style={styles.createdAt}>Tạo lúc {formatDateTime(booking.thoi_gian_tao)}</Text>
         {trip ? (
           <View style={styles.tripRow}>
-            <Ionicons name="bus-outline" size={18} color={colors.white} />
+            <Ionicons name="bus-outline" size={18} color={colors.brand} />
             <Text style={styles.tripName}>{trip.ten_tuyen}</Text>
             <Text style={styles.tripTime}>{formatTime(trip.thoi_gian_xuat_ben)}</Text>
           </View>
@@ -163,12 +163,14 @@ export function BookingDetailScreen({ route, navigation }: Props) {
       {booking.trang_thai_don === 'CHO_THANH_TOAN' ? (
         <InlineNotice
           tone="warning"
-          message={`Đơn sẽ hết hạn${
-            booking.thoi_gian_het_han
-              ? ` lúc ${formatDateTime(booking.thoi_gian_het_han)}`
-              : ' sau ít phút'
-          }. Vui lòng hoàn tất thanh toán để giữ ghế.`}
+          message={booking.thoi_gian_het_han
+            ? `Hạn thanh toán: ${formatDateTime(booking.thoi_gian_het_han)}. Vui lòng hoàn tất trước thời hạn để giữ ghế.`
+            : 'Đơn đang chờ thanh toán. Chưa có thông tin về hạn thanh toán.'}
         />
+      ) : null}
+
+      {booking.trang_thai_don === 'DA_HUY' && booking.ly_do_hoan ? (
+        <InlineNotice tone="warning" message={booking.ly_do_hoan} />
       ) : null}
 
       {booking.trang_thai_don === 'DA_THANH_TOAN' ? (
@@ -194,15 +196,16 @@ export function BookingDetailScreen({ route, navigation }: Props) {
         <Text style={styles.sectionTitle}>Thanh toán</Text>
         <Row
           label="Phương thức"
-          value={payment ? PAYMENT_METHOD_LABELS[payment.phuong_thuc] : 'VNPAY'}
+          value={payment ? PAYMENT_METHOD_LABELS[payment.phuong_thuc] : '--'}
         />
         <Row
           label="Trạng thái"
           value={payment ? PAYMENT_STATUS_LABELS[payment.trang_thai] : '--'}
         />
-        <Row label="Tổng tiền" value={formatCurrency(booking.tong_tien)} />
         <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Cần thanh toán</Text>
+          <Text style={styles.totalLabel}>
+            {booking.trang_thai_don === 'CHO_THANH_TOAN' ? 'Cần thanh toán' : 'Tổng tiền đơn'}
+          </Text>
           <Text style={styles.totalValue}>{formatCurrency(booking.tong_tien)}</Text>
         </View>
       </View>
@@ -246,9 +249,11 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
   },
   hero: {
-    backgroundColor: colors.brand,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: radius.lg,
-    padding: spacing.xl,
+    padding: spacing.lg,
     gap: spacing.sm,
   },
   statusPill: {
@@ -258,38 +263,38 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   statusText: {
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '800',
   },
   orderCode: {
-    color: colors.white,
-    fontSize: 26,
+    color: colors.text,
+    fontSize: 22,
     fontWeight: '800',
     letterSpacing: 1,
     marginTop: spacing.xs,
   },
   createdAt: {
-    color: 'rgba(255,255,255,0.76)',
-    fontSize: 12,
+    color: colors.muted,
+    fontSize: 15,
   },
   tripRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.2)',
+    borderTopColor: colors.border,
     paddingTop: spacing.md,
     marginTop: spacing.sm,
   },
   tripName: {
     flex: 1,
-    color: colors.white,
-    fontSize: 14,
+    color: colors.text,
+    fontSize: 18,
     fontWeight: '700',
   },
   tripTime: {
-    color: colors.white,
-    fontSize: 14,
+    color: colors.text,
+    fontSize: 20,
     fontWeight: '800',
   },
   section: {
@@ -301,7 +306,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
   },
@@ -311,18 +316,21 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   rowLabel: {
-    fontSize: 14,
+    maxWidth: '42%',
+    fontSize: 16,
     color: colors.muted,
   },
   rowValue: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '600',
     color: colors.text,
     textAlign: 'right',
   },
   totalRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     alignItems: 'center',
     justifyContent: 'space-between',
     borderTopWidth: 1,
@@ -350,7 +358,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   cancelText: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.danger,
   },
@@ -358,3 +366,4 @@ const styles = StyleSheet.create({
     opacity: 0.75,
   },
 });
+

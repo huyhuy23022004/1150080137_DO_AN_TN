@@ -41,13 +41,16 @@ function emitWithAck(socket: ClientSocket, event: string, payload: unknown): Pro
   });
 }
 
-async function startServer(): Promise<{ realtime: RealtimeServer; url: string }> {
+async function startServer(): Promise<{ realtime: RealtimeServer; seatLockService: SeatLockService; url: string }> {
   const httpServer = http.createServer();
   const seatLockService = {
     hold: vi.fn(
-      async (request: { ma_chuyen: number; danh_sach_ghe: string[]; owner_ref: string }) => ({
+      async (request: { ma_chuyen: number; danh_sach_ghe: string[]; owner_ref: string; hold_id?: string }) => ({
         ma_chuyen: request.ma_chuyen,
+        hold_id: request.hold_id,
         danh_sach_ghe: request.danh_sach_ghe,
+        addedSeats: request.danh_sach_ghe,
+        newExpiresAt: '2026-10-21T08:05:00.000Z',
         owner_ref: request.owner_ref,
         expires_at: '2026-10-21T08:05:00.000Z',
         ttl_seconds: 300,
@@ -112,7 +115,7 @@ async function startServer(): Promise<{ realtime: RealtimeServer; url: string }>
     await realtime.close();
   });
 
-  return { realtime, url: `http://127.0.0.1:${address.port}` };
+  return { realtime, seatLockService, url: `http://127.0.0.1:${address.port}` };
 }
 
 function connectClient(url: string): ClientSocket {
@@ -167,6 +170,35 @@ describe('Realtime Socket.IO', () => {
     });
     expect(payloadB).toEqual(payloadA);
     expect(payloadA).not.toHaveProperty('owner_ref');
+  });
+
+  it('TC06/10/11: hai client chỉ nhận ghế thực sự nhả và không nhận owner_ref', async () => {
+    const { url, seatLockService } = await startServer();
+    const a = connectClient(url);
+    const b = connectClient(url);
+    await Promise.all([connect(a), connect(b)]);
+    const trip = { ma_chuyen: 10 };
+    await Promise.all([a, b].map((client) => emitWithAck(client, 'trip:join', trip)));
+    const request = { ...trip, owner_ref: 'hold_client_12345', danh_sach_ghe: ['A05', 'A06'] };
+    const held = once<Record<string, unknown>>(b, 'seat:held');
+    const ack = await emitWithAck(a, 'seat:hold', { ...request, track_hold: true });
+    const id = (await held).hold_id as string;
+    expect(id).toMatch(/^[\w-]{12}$/);
+    expect(ack.data).toMatchObject({ hold_id: id });
+    const result = { danh_sach_ghe: ['A06'], hold_ids: { A06: id } };
+    vi.mocked(seatLockService.release)
+      .mockResolvedValueOnce(result)
+      .mockResolvedValueOnce({ danh_sach_ghe: [] });
+    const notices: unknown[] = [];
+    b.on('seat:released', (event) => notices.push(event));
+    const released = once<Record<string, unknown>>(a, 'seat:released');
+    const payload = { ...request, hold_ids: { A05: id, A06: id } };
+    await emitWithAck(a, 'seat:release', payload);
+    expect(await released).toEqual({ ...trip, ...result, reason: 'RELEASED' });
+    expect(seatLockService.release).toHaveBeenCalledWith({ ...payload, reason: 'RELEASED' });
+    await emitWithAck(a, 'seat:release', payload);
+    await emitWithAck(b, 'trip:join', trip);
+    expect(notices).toEqual([{ ...trip, ...result, reason: 'RELEASED' }]);
   });
 
   it('trả lỗi validation qua ack khi payload giữ ghế sai', async () => {

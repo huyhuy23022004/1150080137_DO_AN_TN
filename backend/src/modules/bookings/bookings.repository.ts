@@ -1,4 +1,5 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { paymentClock } from './payment-window';
 import { pool } from '../../config/database';
 import type { PaymentMethod, PaymentStatus } from '../../common/constants';
 import type { DbExecutor } from '../../db/types';
@@ -316,6 +317,10 @@ function mapOrderList(
 }
 
 export class BookingRepository implements BookingRepositoryPort {
+  public databaseTime(): Promise<number> {
+    return paymentClock(pool);
+  }
+
   public async list(
     filters: BookingListFilters,
   ): Promise<{ items: BookingListRecord[]; total: number }> {
@@ -672,7 +677,8 @@ export class BookingRepository implements BookingRepositoryPort {
     );
   }
 
-  public async lockOrder(id: string, executor: DbExecutor): Promise<BookingRecord | null> {
+  public async lockOrder(id: string, executor: DbExecutor, forExpiry = false):
+    Promise<(BookingRecord & { lockedAtMs?: number }) | null> {
     const [rows] = await executor.execute<RowDataPacket[]>(
       'SELECT `ma_don_ve` FROM `don_dat_ve` WHERE `ma_don_ve` = ? LIMIT 1 FOR UPDATE',
       [id],
@@ -682,7 +688,10 @@ export class BookingRepository implements BookingRepositoryPort {
       return null;
     }
 
-    return this.findOrderById(id, executor);
+    if (!forExpiry) return this.findOrderById(id, executor);
+    const lockedAtMs = await paymentClock(executor);
+    const order = await this.findOrderById(id, executor);
+    return order && { ...order, lockedAtMs };
   }
 
   public async findOrderByIdentifier(code: string): Promise<BookingRecord | null> {
@@ -723,7 +732,7 @@ export class BookingRepository implements BookingRepositoryPort {
 
   public async cancelOrder(id: string, executor: DbExecutor): Promise<void> {
     await executor.execute(
-      `UPDATE \`chi_tiet_ve\` SET \`trang_thai_ve\` = 'DA_HUY' WHERE \`ma_don_ve\` = ?`,
+      `UPDATE \`chi_tiet_ve\` SET \`trang_thai_ve\` = 'DA_HUY' WHERE \`ma_don_ve\` = ? AND \`trang_thai_ve\` = 'HIEU_LUC'`,
       [id],
     );
 
@@ -770,12 +779,12 @@ export class BookingRepository implements BookingRepositoryPort {
          SELECT \`ma_don_ve\`
          FROM \`don_dat_ve\`
          WHERE \`trang_thai_don\` = 'CHO_THANH_TOAN'
-           AND \`thoi_gian_tao\` < DATE_SUB(NOW(), INTERVAL ? MINUTE)
+           AND \`thoi_gian_tao\` <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? MINUTE)
          ORDER BY \`thoi_gian_tao\` ASC
          LIMIT ${safeLimit}
        ) expired ON expired.\`ma_don_ve\` = d.\`ma_don_ve\`
        WHERE d.\`trang_thai_don\` = 'CHO_THANH_TOAN'
-         AND d.\`thoi_gian_tao\` < DATE_SUB(NOW(), INTERVAL ? MINUTE)
+         AND d.\`thoi_gian_tao\` <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? MINUTE)
          AND ct.\`trang_thai_ve\` = 'HIEU_LUC'
        ORDER BY d.\`thoi_gian_tao\` ASC`,
       [safeTimeout, safeTimeout],

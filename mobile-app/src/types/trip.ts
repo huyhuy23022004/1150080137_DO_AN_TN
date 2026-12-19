@@ -11,7 +11,15 @@ export interface RouteStop {
   thu_tu_dung: number;
 }
 
+export interface BookingWindow {
+  status: TripStatus;
+  server_time_ms: number;
+  departure_ms: number;
+  closes_at_ms: number;
+}
+
 export interface Trip {
+  booking_window?: BookingWindow;
   ma_chuyen: number;
   ma_tuyen: number;
   ten_tuyen: string;
@@ -51,6 +59,7 @@ export interface TripSeat {
 }
 
 export interface SeatMap {
+  booking_window?: BookingWindow;
   ma_chuyen: number;
   ma_xe: number;
   bien_so_xe: string;

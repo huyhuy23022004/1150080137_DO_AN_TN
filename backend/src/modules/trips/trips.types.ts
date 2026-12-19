@@ -15,6 +15,7 @@ export type TripStatus = (typeof TRIP_STATUS)[keyof typeof TRIP_STATUS];
 export const TRIP_STATUS_VALUES: readonly TripStatus[] = Object.values(TRIP_STATUS);
 
 export interface TripRecord {
+  booking_window?: BookingWindow;
   ma_chuyen: number;
   ma_tuyen: number;
   ten_tuyen: string;
@@ -100,7 +101,15 @@ export interface TripSeatMapSeat extends SeatRecord {
   expires_at: string | null;
 }
 
+export interface BookingWindow {
+  status: TripStatus;
+  server_time_ms: number;
+  departure_ms: number;
+  closes_at_ms: number;
+}
+
 export interface TripSeatMap {
+  booking_window?: BookingWindow;
   ma_chuyen: number;
   ma_xe: number;
   bien_so_xe: string;
@@ -156,7 +165,7 @@ export interface TripRepositoryPort {
   ): Promise<TripScheduleCandidate[]>;
   create(input: CreateTripInput, executor: DbExecutor): Promise<number>;
   update(id: number, input: UpdateTripInput, executor: DbExecutor): Promise<void>;
-  updateStatus(id: number, status: TripStatus): Promise<void>;
+  updateStatus(id: number, status: TripStatus, executor: DbExecutor): Promise<void>;
   cancelTrip(
     id: number,
     reason: string,

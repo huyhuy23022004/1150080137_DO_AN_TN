@@ -139,6 +139,16 @@ function validateStops(stops: RouteStopInput[]): RouteStopInput[] {
   return normalized.sort((left, right) => left.thu_tu_dung - right.thu_tu_dung);
 }
 
+// validateStops sorts the records by the same order used by BookingService.
+function validatePickupBeforeDropoff(stops: RouteStopInput[]): void {
+  const firstPickup = stops.find((stop) => stop.loai_diem === 'DON');
+  if (!firstPickup || !stops.some(
+    (stop) => stop.loai_diem === 'TRA' && stop.thu_tu_dung > firstPickup.thu_tu_dung,
+  )) {
+    throw stopsError('Tuyến phải có ít nhất một điểm đón nằm trước một điểm trả theo thứ tự dừng.');
+  }
+}
+
 function normalizeDistance(value: string | number): string {
   const distance = normalizeMoney(value);
   if (distance === '0.00' || Number(distance) > 9_999.99) {
@@ -238,6 +248,7 @@ export class RouteService {
   public async create(input: CreateRouteInput): Promise<RouteRecord> {
     const name = input.ten_tuyen.trim();
     const stops = validateStops(input.diem_dung);
+    validatePickupBeforeDropoff(stops);
     const distance = normalizeDistance(input.khoang_cach_km);
     const { tinhDi, tinhDen } = normalizeProvincePair(input.tinh_di, input.tinh_den);
 
@@ -300,6 +311,8 @@ export class RouteService {
         'Không thể thay đổi điểm dừng vì tuyến đã phát sinh chuyến xe hoặc đơn đặt vé',
       );
     }
+
+    if (stopsChanged) validatePickupBeforeDropoff(submittedStops);
 
     return withTransaction(async (connection) => {
       await this.repository.update(

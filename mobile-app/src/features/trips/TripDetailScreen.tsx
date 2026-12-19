@@ -1,20 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Button } from '../../components/Button';
 import { InlineNotice } from '../../components/InlineNotice';
 import { Screen } from '../../components/Screen';
 import { LoadingView, ErrorView } from '../../components/StatusView';
 import { tripsApi } from '../../api/endpoints/trips';
 import { getErrorMessage } from '../../api/errors';
-import { useAppResume } from '../../hooks/useAppResume';
+import { useBookingRefresh, useBookingWindow } from './useBookingWindow';
 import type { AppStackParamList } from '../../navigation/types';
 import { useAppSelector } from '../../store/hooks';
 import { selectAuth } from '../../store/authSlice';
-import { colors, radius, spacing } from '../../theme/colors';
+import { colors, radius, spacing, typography } from '../../theme/colors';
 import type { RouteStop, SeatMap, TripDetail } from '../../types/trip';
 import { formatCurrency, formatDate, formatDurationBetween, formatTime } from '../../utils/format';
+import { TRIP_STATUS_LABELS } from '../../utils/status';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'TripDetail'>;
 
@@ -44,6 +45,8 @@ function DetailMetric({
 
 export function TripDetailScreen({ route, navigation }: Props) {
   const { tripId } = route.params;
+  const { width, fontScale } = useWindowDimensions();
+  const stackedTimes = width / fontScale < 280;
   const auth = useAppSelector(selectAuth);
   const [trip, setTrip] = useState<TripDetail | null>(null);
   const [seatMap, setSeatMap] = useState<SeatMap | null>(null);
@@ -86,7 +89,8 @@ export function TripDetailScreen({ route, navigation }: Props) {
     };
   }, [reloadKey, tripId]);
 
-  useAppResume(() => {
+  const sale = useBookingWindow(seatMap?.booking_window ?? trip?.booking_window);
+  useBookingRefresh(navigation, () => {
     setReloadKey((value) => value + 1);
   });
 
@@ -105,8 +109,10 @@ export function TripDetailScreen({ route, navigation }: Props) {
 
   const isPassenger = auth.status === 'authenticated' && auth.user?.ten_vai_tro === 'KHACH_HANG';
   const remainingSeats = seatMap.so_ghe_trong;
+  const reason = sale.reason ?? (remainingSeats <= 0 ? 'Chuyến xe hiện đã hết ghế trống.' : null);
 
   const handleBook = () => {
+    if (sale.isClosed() || remainingSeats <= 0) return;
     if (!isPassenger) {
       navigation.navigate('Login');
       return;
@@ -116,23 +122,23 @@ export function TripDetailScreen({ route, navigation }: Props) {
   };
 
   return (
-    <Screen scroll edges={['left', 'right']} contentContainerStyle={styles.content}>
+    <Screen scroll edges={['left', 'right', 'bottom']} contentContainerStyle={styles.content}>
       <View style={styles.heroCard}>
         <View style={styles.heroTop}>
           <Text style={styles.routeName}>{trip.ten_tuyen}</Text>
-          <View style={styles.statusPill}>
-            <Text style={styles.statusText}>
-              {trip.trang_thai === 'SAP_CHAY' ? 'Sắp khởi hành' : trip.trang_thai}
+          <View style={[styles.statusPill, reason ? styles.closedPill : null]}>
+            <Text style={[styles.statusText, reason ? styles.closedText : null]}>
+              {TRIP_STATUS_LABELS[trip.trang_thai]}
             </Text>
           </View>
         </View>
 
-        <View style={styles.timeRow}>
-          <View style={styles.timeBlock}>
+        <View style={stackedTimes ? styles.timeStack : styles.timeRow}>
+          <View style={stackedTimes ? styles.timeLine : styles.timeBlock}>
             <Text style={styles.time}>{formatTime(trip.thoi_gian_xuat_ben)}</Text>
             <Text style={styles.location}>{trip.tinh_di}</Text>
           </View>
-          <View style={styles.journey}>
+          <View style={stackedTimes ? styles.timeLine : styles.journey}>
             <View style={styles.journeyLine}>
               <View style={styles.journeyDot} />
               <View style={styles.journeyDash} />
@@ -144,7 +150,7 @@ export function TripDetailScreen({ route, navigation }: Props) {
               {formatDurationBetween(trip.thoi_gian_xuat_ben, trip.thoi_gian_den_du_kien)}
             </Text>
           </View>
-          <View style={[styles.timeBlock, styles.timeBlockRight]}>
+          <View style={stackedTimes ? styles.timeLine : [styles.timeBlock, styles.timeBlockRight]}>
             <Text style={styles.time}>{formatTime(trip.thoi_gian_den_du_kien)}</Text>
             <Text style={[styles.location, styles.locationRight]}>{trip.tinh_den}</Text>
           </View>
@@ -160,7 +166,9 @@ export function TripDetailScreen({ route, navigation }: Props) {
             <Text style={styles.priceLabel}>Giá vé từ</Text>
             <Text style={styles.price}>{formatCurrency(trip.gia_ve_co_ban)}</Text>
           </View>
-          <Text style={styles.seatAvailable}>{remainingSeats} ghế còn trống</Text>
+          <Text style={[styles.seatAvailable, reason ? styles.closedText : null]}>
+            {remainingSeats} ghế còn trống
+          </Text>
         </View>
       </View>
 
@@ -214,18 +222,14 @@ export function TripDetailScreen({ route, navigation }: Props) {
       ) : null}
 
       <InlineNotice
-        tone={remainingSeats > 0 ? 'info' : 'warning'}
-        message={
-          remainingSeats > 0
-            ? 'Ghế được giữ tạm thời trong 10 phút sau khi chọn. Vui lòng hoàn tất đặt vé trong thời gian này.'
-            : 'Chuyến xe hiện đã hết ghế trống.'
-        }
+        tone={reason ? 'warning' : 'info'}
+        message={reason ?? 'Vui lòng hoàn tất đặt vé trước khi hết thời gian giữ ghế và trước khi chuyến ngừng nhận đặt vé.'}
       />
 
       <Button
         title={isPassenger ? 'Chọn ghế' : 'Đăng nhập để đặt vé'}
         onPress={handleBook}
-        disabled={remainingSeats <= 0}
+        disabled={Boolean(reason)}
         left={<Ionicons name="ticket-outline" size={19} color={colors.white} />}
         testID="trip-book"
       />
@@ -235,7 +239,6 @@ export function TripDetailScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   content: {
-    padding: spacing.lg,
     paddingBottom: spacing.xxl,
     gap: spacing.lg,
   },
@@ -249,13 +252,15 @@ const styles = StyleSheet.create({
   },
   heroTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
   routeName: {
-    flex: 1,
-    fontSize: 17,
+    flexBasis: 150,
+    flexGrow: 1,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
   },
@@ -266,29 +271,45 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   statusText: {
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '700',
     color: colors.success,
+  },
+  closedPill: {
+    backgroundColor: colors.surfaceMuted,
+  },
+  closedText: {
+    color: colors.muted,
   },
   timeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
+  timeStack: {
+    gap: spacing.md,
+  },
+  timeLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
   timeBlock: {
-    width: 84,
+    flex: 1,
     gap: 3,
   },
   timeBlockRight: {
     alignItems: 'flex-end',
   },
   time: {
+    fontVariant: ['tabular-nums'],
     fontSize: 24,
     fontWeight: '800',
     color: colors.text,
   },
   location: {
-    fontSize: 12,
+    fontSize: 16,
     color: colors.muted,
   },
   locationRight: {
@@ -316,7 +337,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
   },
   duration: {
-    fontSize: 11,
+    textAlign: 'center',
+    fontSize: 14,
     color: colors.muted,
   },
   dateRow: {
@@ -325,11 +347,14 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   dateText: {
-    fontSize: 13,
+    flexShrink: 1,
+    fontSize: 15,
     color: colors.muted,
   },
   priceRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     borderTopWidth: 1,
@@ -337,40 +362,40 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
   },
   priceLabel: {
-    fontSize: 12,
+    fontSize: 15,
     color: colors.muted,
   },
   price: {
+    ...typography.amount,
     fontSize: 24,
-    fontWeight: '800',
-    color: colors.brand,
   },
   seatAvailable: {
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.success,
   },
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  metric: {
-    width: '48%',
+    gap: spacing.md,
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: spacing.md,
+  },
+  metric: {
+    flexBasis: 126,
+    flexGrow: 1,
     gap: 3,
   },
   metricLabel: {
-    fontSize: 11,
+    fontSize: 16,
     color: colors.muted,
     marginTop: 2,
   },
   metricValue: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
@@ -383,7 +408,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.text,
   },
@@ -428,7 +453,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   stopName: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
@@ -439,14 +464,14 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   stopTypeText: {
-    fontSize: 10,
+    fontSize: 14,
     color: colors.muted,
     fontWeight: '600',
   },
   stopAddress: {
-    fontSize: 12,
+    fontSize: 15,
     color: colors.muted,
-    lineHeight: 18,
+    lineHeight: 21,
   },
   driverRow: {
     flexDirection: 'row',
@@ -462,15 +487,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   driverText: {
+    flex: 1,
     gap: 1,
   },
   driverName: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.text,
   },
   driverPhone: {
-    fontSize: 13,
+    fontSize: 15,
     color: colors.muted,
   },
 });
+

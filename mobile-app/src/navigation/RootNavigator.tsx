@@ -3,8 +3,13 @@ import {
   createBottomTabNavigator,
   type BottomTabNavigationOptions,
 } from '@react-navigation/bottom-tabs';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import {
+  createNativeStackNavigator,
+  type NativeStackNavigationOptions,
+  type NativeStackNavigationProp,
+} from '@react-navigation/native-stack';
 import { useMemo } from 'react';
+import { Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BootSplashScreen } from '../features/auth/BootSplashScreen';
 import { LoginScreen } from '../features/auth/LoginScreen';
@@ -37,20 +42,52 @@ const DriverTab = createBottomTabNavigator<DriverTabParamList>();
 const stackOptions = {
   headerShadowVisible: false,
   headerTintColor: colors.brand,
-  headerTitleStyle: { fontWeight: '700' as const },
+  headerTitleStyle: { fontWeight: '700' as const, fontSize: 22, color: colors.text },
   headerStyle: { backgroundColor: colors.surface },
   contentStyle: { backgroundColor: colors.background },
 };
+
+function tripDetailOptions(
+  navigation: NativeStackNavigationProp<AppStackParamList, 'TripDetail'>,
+  searchRoute: 'Search' | 'PassengerTabs',
+): NativeStackNavigationOptions {
+  return {
+    title: 'Chi tiết chuyến',
+    headerLeft: ({ tintColor }) => (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Quay lại"
+        style={styles.tripBack}
+        onPress={() => {
+          if (navigation.canGoBack()) {
+            navigation.goBack();
+          } else if (searchRoute === 'PassengerTabs') {
+            navigation.replace('PassengerTabs', { screen: 'Search' });
+          } else {
+            navigation.replace('Search');
+          }
+        }}
+      >
+        <Ionicons name="arrow-back" size={24} color={tintColor ?? colors.brand} />
+      </Pressable>
+    ),
+  };
+}
+
+const styles = StyleSheet.create({
+  tripBack: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center' },
+});
 
 const baseTabOptions: BottomTabNavigationOptions = {
   headerShown: false,
   tabBarActiveTintColor: colors.brand,
   tabBarInactiveTintColor: colors.muted,
-  tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+  tabBarLabelStyle: { fontSize: 14, fontWeight: '600' },
 };
 
 function useTabOptions(): BottomTabNavigationOptions {
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
 
   return useMemo(
     () => ({
@@ -58,12 +95,12 @@ function useTabOptions(): BottomTabNavigationOptions {
       tabBarStyle: {
         backgroundColor: colors.surface,
         borderTopColor: colors.border,
-        height: 62 + insets.bottom,
-        paddingTop: 6,
+        height: 48 + Math.ceil(20 * Math.max(1, fontScale)) + insets.bottom,
+        paddingTop: 8,
         paddingBottom: 8 + insets.bottom,
       },
     }),
-    [insets.bottom],
+    [fontScale, insets.bottom],
   );
 }
 
@@ -74,7 +111,7 @@ function GuestNavigator() {
       <RootStack.Screen
         name="TripDetail"
         component={TripDetailScreen}
-        options={{ title: 'Chi tiết chuyến' }}
+        options={({ navigation }) => tripDetailOptions(navigation, 'Search')}
       />
       <RootStack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
       <RootStack.Screen
@@ -141,7 +178,7 @@ function PassengerNavigator() {
       <RootStack.Screen
         name="TripDetail"
         component={TripDetailScreen}
-        options={{ title: 'Chi tiết chuyến' }}
+        options={({ navigation }) => tripDetailOptions(navigation, 'PassengerTabs')}
       />
       <RootStack.Screen
         name="SeatSelection"
@@ -260,3 +297,4 @@ export function RootNavigator() {
 
   return <UnsupportedRoleScreen />;
 }
+

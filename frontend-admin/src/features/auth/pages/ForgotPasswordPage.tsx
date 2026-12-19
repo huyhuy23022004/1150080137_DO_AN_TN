@@ -169,7 +169,7 @@ export function ForgotPasswordPage() {
 
             <Typography.Paragraph
               type="secondary"
-              style={{ marginTop: 16, marginBottom: 0, fontSize: 12 }}
+              style={{ marginTop: 16, marginBottom: 0, fontSize: 15 }}
             >
               Tài khoản chưa có email hoặc không nhận được mã? Vui lòng liên hệ quản trị viên hoặc
               phòng vé Mikey Bus.
@@ -280,7 +280,7 @@ export function ForgotPasswordPage() {
 
             <Typography.Paragraph
               type="secondary"
-              style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}
+              style={{ marginTop: 8, marginBottom: 0, fontSize: 15 }}
             >
               Không nhận được mã? Kiểm tra hộp thư rác hoặc liên hệ quản trị viên/phòng vé.
             </Typography.Paragraph>
@@ -315,3 +315,4 @@ export function ForgotPasswordPage() {
     </div>
   );
 }
+

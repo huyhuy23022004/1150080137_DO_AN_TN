@@ -8,6 +8,8 @@ import { FakePasswordResetRepository } from './fake-password-reset-repository';
 import { FakeLoginAttemptTracker, FakeRefreshTokenStore } from './fake-token-stores';
 
 export const TEST_TOKEN_SETTINGS: TokenSettings = {
+  // Route tests sign synthetic actors directly. Only the isolated integration suite uses SQL/Redis.
+  resolveAccess: async (claims) => claims,
   accessSecret: 'test_access_secret_at_least_32_characters_long',
   refreshSecret: 'test_refresh_secret_at_least_32_characters_long',
   accessTtlSeconds: 900,

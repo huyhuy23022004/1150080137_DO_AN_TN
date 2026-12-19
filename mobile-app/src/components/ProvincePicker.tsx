@@ -58,7 +58,7 @@ export function ProvincePicker({
         onPress={() => setOpen(true)}
         style={({ pressed }) => [styles.field, pressed ? styles.fieldPressed : null]}
       >
-        <Text numberOfLines={1} style={[styles.value, !value ? styles.placeholder : null]}>
+        <Text style={[styles.value, !value ? styles.placeholder : null]}>
           {value || placeholder}
         </Text>
         <Ionicons name="chevron-down" size={18} color={colors.muted} />
@@ -163,7 +163,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   label: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '600',
     color: colors.text,
   },
@@ -215,24 +215,24 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   sheetTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     color: colors.text,
   },
   sheetSubtitle: {
-    fontSize: 13,
+    fontSize: 15,
     color: colors.muted,
   },
   closeButton: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   searchBox: {
-    minHeight: 44,
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
@@ -244,7 +244,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 16,
     color: colors.text,
     paddingVertical: spacing.sm,
   },
@@ -255,7 +255,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   stateText: {
-    fontSize: 14,
+    flexShrink: 1,
+    fontSize: 16,
     color: colors.muted,
   },
   list: {
@@ -284,7 +285,7 @@ const styles = StyleSheet.create({
   },
   optionText: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 16,
     color: colors.text,
   },
   optionTextSelected: {
@@ -292,3 +293,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
+

@@ -3,7 +3,15 @@ import type { RouteStop } from './route';
 
 export type TripStatus = 'SAP_CHAY' | 'DANG_CHAY' | 'HOAN_THANH' | 'HUY';
 
+export interface BookingWindow {
+  status: TripStatus;
+  server_time_ms: number;
+  departure_ms: number;
+  closes_at_ms: number;
+}
+
 export interface Trip {
+  booking_window?: BookingWindow;
   ma_chuyen: number;
   ma_tuyen: number;
   ten_tuyen: string;
